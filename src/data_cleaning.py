@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import os
-import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+import requests
 
 from src.config import (
     CLEANED_DELIVERIES_PATH,
@@ -101,12 +100,12 @@ def _apply_lookup_maps(
     return matches_df, deliveries_df
 
 
-def _maybe_download_from_kaggle(target_dir: Path) -> None:
+def _maybe_download_from_kaggle(target_dir: Path) -> Optional[str]:
     """Download dataset from Kaggle if CSVs are missing and KAGGLE_USERNAME/KAGGLE_KEY are set."""
     username = os.environ.get("KAGGLE_USERNAME", "").strip()
     key = os.environ.get("KAGGLE_KEY", "").strip()
     if not username or not key:
-        return
+        return "KAGGLE_USERNAME / KAGGLE_KEY environment variables are not set."
 
     slug = os.environ.get("KAGGLE_DATASET", "maratheabhishek/ipl-dataset-2008-to-2025").strip()
     url = f"https://www.kaggle.com/api/v1/datasets/download/{slug}"
@@ -114,17 +113,28 @@ def _maybe_download_from_kaggle(target_dir: Path) -> None:
     zip_path = target_dir / "kaggle_dataset.zip"
 
     logger.info("Downloading Kaggle dataset '%s' into %s...", slug, target_dir)
-    token = base64.b64encode(f"{username}:{key}".encode("utf-8")).decode("ascii")
-    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp, open(zip_path, "wb") as out_f:
-            out_f.write(resp.read())
+        # Step 1: Request Kaggle API without auto-following redirect (GCS rejects Basic Auth header)
+        resp = requests.get(url, auth=(username, key), allow_redirects=False, timeout=60)
+        if resp.status_code in (301, 302, 303, 307, 308) and "Location" in resp.headers:
+            dl_resp = requests.get(resp.headers["Location"], stream=True, timeout=180)
+        else:
+            dl_resp = resp
+        dl_resp.raise_for_status()
+
+        with open(zip_path, "wb") as out_f:
+            for chunk in dl_resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    out_f.write(chunk)
+
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(target_dir)
         zip_path.unlink(missing_ok=True)
         logger.info("Kaggle dataset extracted to %s", target_dir)
+        return None
     except Exception as exc:
         logger.warning("Kaggle auto-download failed: %s", exc)
+        return f"Kaggle auto-download failed: {exc}"
 
 
 def load_raw_datasets(
@@ -132,8 +142,11 @@ def load_raw_datasets(
     deliveries_path: Path = DELIVERIES_RAW_PATH,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load raw CSV files with friendly error messages and schema validation."""
+    dl_note = ""
     if not NEW_MATCHES_RAW_PATH.exists() and not MATCHES_RAW_PATH.exists():
-        _maybe_download_from_kaggle(matches_path.parent)
+        dl_err = _maybe_download_from_kaggle(matches_path.parent)
+        if dl_err:
+            dl_note = f"\nAuto-download status: {dl_err}"
 
     if (
         matches_path == MATCHES_RAW_PATH
@@ -149,6 +162,7 @@ def load_raw_datasets(
             raise DatasetValidationError(
                 f"Dataset file not found: {path}\n"
                 f"Please download '{label}' from Kaggle and place it in: {path.parent}"
+                f"{dl_note}"
             )
 
     try:

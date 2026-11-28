@@ -71,13 +71,12 @@ def _ensure_data() -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], Opti
             _CACHE["wrangled_df"] = wrangled_df
             _CACHE["quality_report"] = quality_report
             _CACHE["error"] = None
+            _CACHE["loaded"] = True
         except DatasetValidationError as exc:
             _CACHE["error"] = str(exc)
         except Exception as exc:
             logger.exception("Failed to load IPL dataset: %s", exc)
             _CACHE["error"] = "Unexpected error loading dataset. Verify CSV files in dataset/."
-        finally:
-            _CACHE["loaded"] = True
 
     return _CACHE["matches_df"], _CACHE["wrangled_df"], _CACHE["quality_report"], _CACHE["error"]
 
