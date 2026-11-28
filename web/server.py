@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -511,5 +512,7 @@ def api_export(dataset_type: str) -> Response:
 
 
 if __name__ == "__main__":
-    print("\n  IPL Web UI running at: http://127.0.0.1:5000\n")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    port = int(os.environ.get("PORT", 5000))
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    print(f"\n  IPL Web UI running at: http://{host}:{port}\n")
+    app.run(host=host, port=port, debug=False)
