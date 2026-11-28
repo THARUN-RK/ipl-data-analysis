@@ -13,6 +13,10 @@ NOTEBOOKS_DIR: Path = BASE_DIR / "notebooks"
 
 MATCHES_RAW_PATH: Path = DATASET_DIR / "matches.csv"
 DELIVERIES_RAW_PATH: Path = DATASET_DIR / "deliveries.csv"
+NEW_MATCHES_RAW_PATH: Path = DATASET_DIR / "ipl_matches_data.csv"
+NEW_DELIVERIES_RAW_PATH: Path = DATASET_DIR / "ball_by_ball_data.csv"
+TEAMS_DATA_PATH: Path = DATASET_DIR / "teams_data.csv"
+PLAYERS_DATA_PATH: Path = DATASET_DIR / "players-data-updated.csv"
 
 CLEANED_MATCHES_PATH: Path = OUTPUTS_DIR / "cleaned_matches.csv"
 CLEANED_DELIVERIES_PATH: Path = OUTPUTS_DIR / "cleaned_deliveries.csv"
@@ -29,6 +33,7 @@ MATCHES_COLUMN_VARIANTS: Dict[str, str] = {
     "season": "season",
     "city": "city",
     "date": "date",
+    "match_date": "date",
     "match_type": "match_type",
     "player_of_match": "player_of_match",
     "venue": "venue",
@@ -37,6 +42,7 @@ MATCHES_COLUMN_VARIANTS: Dict[str, str] = {
     "toss_winner": "toss_winner",
     "toss_decision": "toss_decision",
     "winner": "winner",
+    "match_winner": "winner",
     "result": "result",
     "result_margin": "result_margin",
     "target_runs": "target_runs",
@@ -56,9 +62,13 @@ DELIVERIES_COLUMN_VARIANTS: Dict[str, str] = {
     "inning": "inning",
     "innings": "inning",
     "batting_team": "batting_team",
+    "team_batting": "batting_team",
     "bowling_team": "bowling_team",
+    "team_bowling": "bowling_team",
     "over": "over",
+    "over_number": "over",
     "ball": "ball",
+    "ball_number": "ball",
     "batter": "batter",
     "batsman": "batter",
     "bowler": "bowler",
@@ -66,17 +76,24 @@ DELIVERIES_COLUMN_VARIANTS: Dict[str, str] = {
     "batsman_runs": "batsman_runs",
     "batter_runs": "batsman_runs",
     "extra_runs": "extra_runs",
+    "extras": "extra_runs",
     "total_runs": "total_runs",
     "extras_type": "extras_type",
     "is_wicket": "is_wicket",
     "player_dismissed": "player_dismissed",
+    "player_out": "player_dismissed",
     "dismissal_kind": "dismissal_kind",
+    "wicket_kind": "dismissal_kind",
     "fielder": "fielder",
+    "fielders_involved": "fielder",
     "is_super_over": "is_super_over",
     "wide_runs": "wide_runs",
+    "wide_ball_runs": "wide_runs",
     "bye_runs": "bye_runs",
     "legbye_runs": "legbye_runs",
+    "leg_bye_runs": "legbye_runs",
     "noball_runs": "noball_runs",
+    "no_ball_runs": "noball_runs",
     "penalty_runs": "penalty_runs",
 }
 

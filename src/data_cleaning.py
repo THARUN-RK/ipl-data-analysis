@@ -18,11 +18,15 @@ from src.config import (
     DELIVERIES_RAW_PATH,
     MATCHES_COLUMN_VARIANTS,
     MATCHES_RAW_PATH,
+    NEW_DELIVERIES_RAW_PATH,
+    NEW_MATCHES_RAW_PATH,
     OUTPUTS_DIR,
+    PLAYERS_DATA_PATH,
     REQUIRED_DELIVERIES_COLUMNS,
     REQUIRED_MATCHES_COLUMNS,
     SEASON_YEAR_MAP,
     TEAM_NAME_MAP,
+    TEAMS_DATA_PATH,
     VENUE_NAME_MAP,
 )
 
@@ -69,17 +73,49 @@ def validate_schema(
         )
 
 
+def _apply_lookup_maps(
+    matches_df: pd.DataFrame,
+    deliveries_df: pd.DataFrame,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Map numeric team/player IDs to names when using the 2008-2026 relational schema."""
+    if TEAMS_DATA_PATH.exists():
+        teams_map_df = pd.read_csv(TEAMS_DATA_PATH)
+        id_to_team = dict(zip(teams_map_df["team_id"], teams_map_df["team_name"]))
+        for col in ["team1", "team2", "toss_winner", "winner"]:
+            if col in matches_df.columns and pd.api.types.is_numeric_dtype(matches_df[col]):
+                matches_df[col] = matches_df[col].map(id_to_team)
+        for col in ["batting_team", "bowling_team"]:
+            if col in deliveries_df.columns and pd.api.types.is_numeric_dtype(deliveries_df[col]):
+                deliveries_df[col] = deliveries_df[col].map(id_to_team)
+
+    if PLAYERS_DATA_PATH.exists() and "player_of_match" in matches_df.columns:
+        if pd.api.types.is_numeric_dtype(matches_df["player_of_match"]):
+            players_map_df = pd.read_csv(PLAYERS_DATA_PATH)
+            id_to_player = dict(zip(players_map_df["player_id"], players_map_df["player_name"]))
+            matches_df["player_of_match"] = matches_df["player_of_match"].map(id_to_player)
+
+    return matches_df, deliveries_df
+
+
 def load_raw_datasets(
     matches_path: Path = MATCHES_RAW_PATH,
     deliveries_path: Path = DELIVERIES_RAW_PATH,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load raw CSV files with friendly error messages and schema validation."""
-    for label, path in [("matches.csv", matches_path), ("deliveries.csv", deliveries_path)]:
+    if (
+        matches_path == MATCHES_RAW_PATH
+        and deliveries_path == DELIVERIES_RAW_PATH
+        and NEW_MATCHES_RAW_PATH.exists()
+        and NEW_DELIVERIES_RAW_PATH.exists()
+    ):
+        matches_path = NEW_MATCHES_RAW_PATH
+        deliveries_path = NEW_DELIVERIES_RAW_PATH
+
+    for label, path in [("matches CSV", matches_path), ("deliveries CSV", deliveries_path)]:
         if not path.exists():
             raise DatasetValidationError(
                 f"Dataset file not found: {path}\n"
-                f"Please download '{label}' from Kaggle ('IPL Complete Dataset 2008-2024') "
-                f"and place it in: {path.parent}"
+                f"Please download '{label}' from Kaggle and place it in: {path.parent}"
             )
 
     try:
@@ -92,11 +128,16 @@ def load_raw_datasets(
     matches_raw = _map_columns(matches_raw, MATCHES_COLUMN_VARIANTS)
     deliveries_raw = _map_columns(deliveries_raw, DELIVERIES_COLUMN_VARIANTS)
 
-    validate_schema(matches_raw, REQUIRED_MATCHES_COLUMNS, "matches.csv")
-    validate_schema(deliveries_raw, REQUIRED_DELIVERIES_COLUMNS, "deliveries.csv")
+    # Resolve numeric IDs if using the 2008-2026 relational dataset
+    matches_raw, deliveries_raw = _apply_lookup_maps(matches_raw, deliveries_raw)
+
+    validate_schema(matches_raw, REQUIRED_MATCHES_COLUMNS, matches_path.name)
+    validate_schema(deliveries_raw, REQUIRED_DELIVERIES_COLUMNS, deliveries_path.name)
 
     logger.info(
-        "Loaded raw datasets: matches=%s, deliveries=%s",
+        "Loaded raw datasets (%s, %s): matches=%s, deliveries=%s",
+        matches_path.name,
+        deliveries_path.name,
         matches_raw.shape,
         deliveries_raw.shape,
     )
@@ -200,6 +241,17 @@ def clean_matches(matches: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         if num_col in df.columns:
             df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(0)
 
+    # Normalize 'win' result (2008-2026 schema) into 'runs' / 'wickets' and populate result_margin
+    if "win_by_runs" in df.columns and "win_by_wickets" in df.columns:
+        is_runs_win = df["result"].eq("win") & (df["win_by_runs"] > 0)
+        is_wkts_win = df["result"].eq("win") & (df["win_by_wickets"] > 0)
+        df.loc[is_runs_win, "result"] = "runs"
+        df.loc[is_wkts_win, "result"] = "wickets"
+        if "result_margin" not in df.columns:
+            df["result_margin"] = np.where(
+                df["win_by_runs"] > 0, df["win_by_runs"], df["win_by_wickets"]
+            )
+
     # - umpires & match_type: fill 'Unknown' / 'League'
     for cat_col, default_val in [("umpire1", "Unknown"), ("umpire2", "Unknown"), ("match_type", "League")]:
         if cat_col in df.columns:
@@ -239,6 +291,17 @@ def clean_deliveries(deliveries: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, 
     # - extras_type: missing on legal deliveries with 0 extras -> 'none'
     if "extras_type" in df.columns:
         df["extras_type"] = df["extras_type"].fillna("none").astype(str).str.strip().str.lower()
+    elif {"is_wide_ball", "is_no_ball", "is_leg_bye", "is_bye"}.issubset(df.columns):
+        df["extras_type"] = np.select(
+            [
+                df["is_wide_ball"].fillna(False).astype(bool),
+                df["is_no_ball"].fillna(False).astype(bool),
+                df["is_leg_bye"].fillna(False).astype(bool),
+                df["is_bye"].fillna(False).astype(bool),
+            ],
+            ["wides", "noballs", "legbyes", "byes"],
+            default="none",
+        )
     else:
         df["extras_type"] = "none"
 
