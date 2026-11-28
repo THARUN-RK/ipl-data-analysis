@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPL Cricket Data Analysis — Data Wrangling &amp; Data Mining</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #0b2545;
+      --accent: #f57c00;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0b2545 0%, #163a6b 70%, #f57c00 140%);
+      color: #ffffff;
+      padding: 3rem 1.5rem;
+      text-align: center;
+    }
+    .hero h1 {
+      font-family: 'Poppins', sans-serif;
+      font-size: 2rem;
+      margin: 0 0 0.6rem;
+    }
+    .hero p {
+      max-width: 720px;
+      margin: 0 auto 1.5rem;
+      opacity: 0.92;
+    }
+    .btn-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.65rem 1.2rem;
+      border-radius: 10px;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 0.92rem;
+    }
+    .btn-accent { background: var(--accent); color: #ffffff; }
+    .btn-outline { border: 1px solid rgba(255,255,255,0.5); color: #ffffff; }
+    .container {
+      max-width: 1020px;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+    }
+    .notice {
+      background: #fff7ed;
+      border: 1px solid #fdba74;
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 1.5rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+    .card h3 {
+      font-family: 'Poppins', sans-serif;
+      margin: 0 0 0.5rem;
+      color: var(--primary);
+      font-size: 1.05rem;
+    }
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 1rem;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 0.86rem;
+    }
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <h1>🏏 IPL Cricket Data Analysis</h1>
+    <p>
+      BE CSE Mini-Project demonstrating end-to-end <strong>Data Wrangling</strong>,
+      cricket-rule-accurate analytics, <strong>Data Mining</strong> (K-Means, Decision Tree, Apriori),
+      and an interactive <strong>Flask + Plotly.js Web UI</strong>.
+    </p>
+    <div class="btn-row">
+      <a class="btn btn-accent" href="https://github.com/THARUN-RK/ipl-data-analysis" target="_blank" rel="noopener">View Source on GitHub</a>
+      <a class="btn btn-outline" href="https://www.kaggle.com/datasets/patrickb1912/ipl-complete-dataset-20082020" target="_blank" rel="noopener">Download Kaggle Dataset</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="notice">
+      <strong>Why doesn't the live dashboard run directly on github.io?</strong><br />
+      GitHub Pages only hosts static files and cannot execute Python/scikit-learn/Flask backends.
+      To use the interactive 9-page Web UI with live filtering and ML models, run the Flask server locally and open
+      <code>http://127.0.0.1:5000</code>.
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>1. Data Wrangling &amp; Cleaning</h3>
+        <p>Schema validation with column-variant mapping, missing-value before/after audit, deduplication, team/venue/season standardization, and IQR outlier flagging.</p>
+      </div>
+      <div class="card">
+        <h3>2. Cricket Domain Rules</h3>
+        <p>Batting average = runs / dismissals, wides excluded from balls faced, byes/leg-byes excluded from bowler runs, and run-outs excluded from bowler wickets.</p>
+      </div>
+      <div class="card">
+        <h3>3. Data Mining Algorithms</h3>
+        <p><strong>K-Means</strong> player segmentation (Elbow + Silhouette), <strong>Decision Tree</strong> pre-match winner predictor, and <strong>Apriori</strong> innings-level tactical rules.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Quickstart: Launch the Local Web UI</h3>
+      <pre>git clone https://github.com/THARUN-RK/ipl-data-analysis.git
+cd ipl-data-analysis
+pip install -r requirements.txt
+# Place matches.csv and deliveries.csv in dataset/
+python main.py
+python web/server.py
+# Open http://127.0.0.1:5000 in your browser</pre>
+    </div>
+  </main>
+
+  <footer>
+    IPL Cricket Data Analysis &bull; Built with Python, pandas, scikit-learn, mlxtend, Flask &amp; Plotly.js
+  </footer>
+</body>
+</html>
