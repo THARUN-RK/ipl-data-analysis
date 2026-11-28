@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Raw Kaggle CSVs (download locally into dataset/)
+dataset/*.csv
+
+# Generated outputs (re-created by main.py)
+outputs/*.png
+outputs/*.csv
+outputs/*.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
