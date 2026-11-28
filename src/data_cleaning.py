@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import os
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -97,11 +101,40 @@ def _apply_lookup_maps(
     return matches_df, deliveries_df
 
 
+def _maybe_download_from_kaggle(target_dir: Path) -> None:
+    """Download dataset from Kaggle if CSVs are missing and KAGGLE_USERNAME/KAGGLE_KEY are set."""
+    username = os.environ.get("KAGGLE_USERNAME", "").strip()
+    key = os.environ.get("KAGGLE_KEY", "").strip()
+    if not username or not key:
+        return
+
+    slug = os.environ.get("KAGGLE_DATASET", "maratheabhishek/ipl-dataset-2008-to-2025").strip()
+    url = f"https://www.kaggle.com/api/v1/datasets/download/{slug}"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = target_dir / "kaggle_dataset.zip"
+
+    logger.info("Downloading Kaggle dataset '%s' into %s...", slug, target_dir)
+    token = base64.b64encode(f"{username}:{key}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp, open(zip_path, "wb") as out_f:
+            out_f.write(resp.read())
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(target_dir)
+        zip_path.unlink(missing_ok=True)
+        logger.info("Kaggle dataset extracted to %s", target_dir)
+    except Exception as exc:
+        logger.warning("Kaggle auto-download failed: %s", exc)
+
+
 def load_raw_datasets(
     matches_path: Path = MATCHES_RAW_PATH,
     deliveries_path: Path = DELIVERIES_RAW_PATH,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load raw CSV files with friendly error messages and schema validation."""
+    if not NEW_MATCHES_RAW_PATH.exists() and not MATCHES_RAW_PATH.exists():
+        _maybe_download_from_kaggle(matches_path.parent)
+
     if (
         matches_path == MATCHES_RAW_PATH
         and deliveries_path == DELIVERIES_RAW_PATH
