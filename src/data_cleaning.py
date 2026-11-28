@@ -14,6 +14,7 @@ import pandas as pd
 import requests
 
 from src.config import (
+    ALT_NEW_MATCHES_RAW_PATH,
     CLEANED_DELIVERIES_PATH,
     CLEANED_MATCHES_PATH,
     DATA_QUALITY_REPORT_PATH,
@@ -143,19 +144,23 @@ def load_raw_datasets(
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Load raw CSV files with friendly error messages and schema validation."""
     dl_note = ""
-    if not NEW_MATCHES_RAW_PATH.exists() and not MATCHES_RAW_PATH.exists():
+    has_local = (
+        (ALT_NEW_MATCHES_RAW_PATH.exists() and NEW_DELIVERIES_RAW_PATH.exists())
+        or (NEW_MATCHES_RAW_PATH.exists() and NEW_DELIVERIES_RAW_PATH.exists())
+        or (MATCHES_RAW_PATH.exists() and DELIVERIES_RAW_PATH.exists())
+    )
+    if not has_local:
         dl_err = _maybe_download_from_kaggle(matches_path.parent)
         if dl_err:
             dl_note = f"\nAuto-download status: {dl_err}"
 
-    if (
-        matches_path == MATCHES_RAW_PATH
-        and deliveries_path == DELIVERIES_RAW_PATH
-        and NEW_MATCHES_RAW_PATH.exists()
-        and NEW_DELIVERIES_RAW_PATH.exists()
-    ):
-        matches_path = NEW_MATCHES_RAW_PATH
-        deliveries_path = NEW_DELIVERIES_RAW_PATH
+    if matches_path == MATCHES_RAW_PATH and deliveries_path == DELIVERIES_RAW_PATH:
+        if ALT_NEW_MATCHES_RAW_PATH.exists() and NEW_DELIVERIES_RAW_PATH.exists():
+            matches_path = ALT_NEW_MATCHES_RAW_PATH
+            deliveries_path = NEW_DELIVERIES_RAW_PATH
+        elif NEW_MATCHES_RAW_PATH.exists() and NEW_DELIVERIES_RAW_PATH.exists():
+            matches_path = NEW_MATCHES_RAW_PATH
+            deliveries_path = NEW_DELIVERIES_RAW_PATH
 
     for label, path in [("matches CSV", matches_path), ("deliveries CSV", deliveries_path)]:
         if not path.exists():

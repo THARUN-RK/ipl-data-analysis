@@ -88,9 +88,27 @@ function renderKPIs(items) {
 function renderTable(rows, exportType = null) {
   if (!rows || !rows.length) return `<p class="banner info">No records match the active filters.</p>`;
   const cols = Object.keys(rows[0]);
+  const dlId = exportType ? `dl_${exportType}_${Math.random().toString(36).slice(2, 7)}` : null;
   const dlBtn = exportType
-    ? `<div style="margin-bottom:0.5rem;"><a class="btn-secondary" href="/api/export/${exportType}?${buildQuery()}" style="text-decoration:none;display:inline-block;">⬇️ Download CSV</a></div>`
+    ? window.IPL_STATIC_MODE
+      ? `<div style="margin-bottom:0.5rem;"><button class="btn-secondary" id="${dlId}" type="button">⬇️ Download CSV</button></div>`
+      : `<div style="margin-bottom:0.5rem;"><a class="btn-secondary" href="/api/export/${exportType}?${buildQuery()}" style="text-decoration:none;display:inline-block;">⬇️ Download CSV</a></div>`
     : "";
+  if (dlId && window.IPL_STATIC_MODE) {
+    setTimeout(() => {
+      const btn = document.getElementById(dlId);
+      if (btn) {
+        btn.onclick = () => {
+          const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(","))].join("\n");
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `ipl_${exportType}.csv`;
+          a.click();
+        };
+      }
+    }, 0);
+  }
   return `
     ${dlBtn}
     <div class="table-wrap">
@@ -109,9 +127,54 @@ function renderTable(rows, exportType = null) {
   `;
 }
 
+const _STATIC_CACHE = {};
+
+async function _loadStaticJson(name) {
+  if (!_STATIC_CACHE[name]) {
+    const res = await fetch(`data/${name}.json`);
+    if (!res.ok) throw new Error(`Failed to load data/${name}.json`);
+    _STATIC_CACHE[name] = await res.json();
+  }
+  return _STATIC_CACHE[name];
+}
+
 async function apiGet(path) {
   $("loadingBanner").classList.remove("hidden");
   try {
+    if (window.IPL_STATIC_MODE) {
+      const [endpoint, qs] = path.split("?");
+      const params = new URLSearchParams(qs || "");
+      if (endpoint === "/api/meta") return await _loadStaticJson("meta");
+      if (endpoint === "/api/overview") {
+        const ov = structuredClone(await _loadStaticJson("overview"));
+        const sMin = parseInt(params.get("season_min") || "0", 10);
+        const sMax = parseInt(params.get("season_max") || "9999", 10);
+        if (sMin && sMax) {
+          ov.season_summary = ov.season_summary.filter((r) => r.season_year >= sMin && r.season_year <= sMax);
+        }
+        return ov;
+      }
+      if (endpoint === "/api/player") {
+        const pl = await _loadStaticJson("players");
+        const name = params.get("name") || "V Kohli";
+        return pl.profiles[name] || Object.values(pl.profiles)[0];
+      }
+      if (endpoint === "/api/h2h") {
+        const pl = await _loadStaticJson("players");
+        const a = params.get("a");
+        const b = params.get("b");
+        if (!pl.batting_all[a] || !pl.batting_all[b]) return { empty: true };
+        return { empty: false, mode: "batters", a: pl.batting_all[a], b: pl.batting_all[b] };
+      }
+      if (endpoint === "/api/batting") return await _loadStaticJson("batting");
+      if (endpoint === "/api/bowling") return await _loadStaticJson("bowling");
+      if (endpoint === "/api/teams") return await _loadStaticJson("teams");
+      if (endpoint === "/api/matches") return await _loadStaticJson("matches");
+      if (endpoint === "/api/mining") return await _loadStaticJson("mining");
+      if (endpoint === "/api/quality") return await _loadStaticJson("quality");
+      if (endpoint === "/api/preview") return await _loadStaticJson("preview");
+    }
+
     const res = await fetch(path);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "API request failed");
@@ -310,71 +373,120 @@ async function loadPage() {
 
     else if (state.page === "matches") {
       const d = await apiGet(`/api/matches?${buildQuery()}`);
-      if (d.empty) { root.innerHTML = renderHeader("Match & Venue Analysis", "No data."); return; }
+      if (d.empty) { root.innerHTML = renderHeader("Match Analysis", "No data."); return; }
       root.innerHTML =
-        renderHeader("Match & Venue Analysis", "Stadium chase biases, highest-scoring matches, and winning margins.") +
+        renderHeader("Match Analysis", "Highest-scoring matches, winning margins, and season-wise summaries.") +
         `<div class="grid-2">
-          <div class="card"><div id="matchVenue"></div></div>
           <div class="card"><div id="matchMargin"></div></div>
+          <div class="card"><div id="matchSeason"></div></div>
         </div>
-        <div class="card"><h3>Highest-Scoring Matches</h3>${renderTable(d.highest_scoring)}</div>`;
+        <div class="card"><h3>Highest-Scoring Matches</h3>${renderTable(d.highest_scoring)}</div>
+        <div class="card"><h3>Season-Wise Champions</h3>${renderTable(d.season_winners)}</div>`;
+
+      Plotly.newPlot("matchMargin", [{ x: d.runs_margins, type: "histogram", marker: { color: "#E69F00" } }], plotlyLayout("Winning Margin Distribution (Runs)", "Runs Margin", "Matches"));
+      const ss = d.season_summary;
+      Plotly.newPlot("matchSeason", [{ x: ss.map((r) => r.season_year), y: ss.map((r) => r.matches), type: "bar", marker: { color: "#0072B2" } }], plotlyLayout("Matches Played Per Season", "Season", "Matches"));
+    }
+
+    else if (state.page === "venues") {
+      const d = await apiGet(`/api/matches?${buildQuery()}`);
+      if (d.empty) { root.innerHTML = renderHeader("Venue Analysis", "No data."); return; }
+      root.innerHTML =
+        renderHeader("Venue Analysis", "Stadium match counts, average 1st-innings totals, and chase win percentages.") +
+        `<div class="grid-2">
+          <div class="card"><div id="venueMatches"></div></div>
+          <div class="card"><div id="venueChase"></div></div>
+        </div>
+        <div class="card"><h3>All Venues Statistics</h3>${renderTable(d.venue_stats)}</div>`;
 
       const v = [...d.venue_stats.slice(0, 12)].reverse();
-      Plotly.newPlot("matchVenue", [{ x: v.map((r) => r.matches), y: v.map((r) => r.venue), type: "bar", orientation: "h", marker: { color: "#0072B2" } }], plotlyLayout("Top 12 Venues by Matches", "Matches", "Venue"));
-      Plotly.newPlot("matchMargin", [{ x: d.runs_margins, type: "histogram", marker: { color: "#E69F00" } }], plotlyLayout("Winning Margin Distribution (Runs)", "Runs Margin", "Matches"));
+      Plotly.newPlot("venueMatches", [{ x: v.map((r) => r.matches), y: v.map((r) => r.venue), type: "bar", orientation: "h", marker: { color: "#0072B2" } }], plotlyLayout("Top 12 Venues by Matches", "Matches", "Venue"));
+      Plotly.newPlot("venueChase", [{ x: v.map((r) => r.chase_win_pct), y: v.map((r) => r.venue), type: "bar", orientation: "h", marker: { color: "#009E73" } }], plotlyLayout("Chase Win % at Top 12 Venues", "Chase Win %", "Venue"));
     }
 
     else if (state.page === "mining") {
-      const d = await apiGet(`/api/mining?${buildQuery()}`);
-      if (d.empty) { root.innerHTML = renderHeader("Data Mining Results", "No data."); return; }
-      const dt = d.decision_tree;
       root.innerHTML =
         renderHeader("Data Mining Results", "K-Means Player Segmentation, Decision Tree Pre-Match Prediction, and Apriori Association Rules.") +
         `<div class="card">
-          <h3>🧩 K-Means Player Segmentation (K=${d.kmeans.optimal_k})</h3>
-          <div class="grid-2">
-            <div id="kmElbow"></div>
-            <div id="kmScatter"></div>
+          <div class="controls-row">
+            <label>K-Means Clusters (K): <strong id="lblK">4</strong> <input type="range" id="dmK" min="2" max="7" value="4" /></label>
+            <label>Tree Max Depth: <strong id="lblDepth">5</strong> <input type="range" id="dmDepth" min="2" max="10" value="5" /></label>
+            <label>Min Support: <strong id="lblSup">0.05</strong> <input type="range" id="dmSup" min="0.02" max="0.25" step="0.01" value="0.05" /></label>
+            <label>Min Confidence: <strong id="lblConf">0.55</strong> <input type="range" id="dmConf" min="0.40" max="0.90" step="0.05" value="0.55" /></label>
+            <button class="btn-primary" id="btnRunMining" type="button">Run Models</button>
           </div>
-          ${renderTable(d.kmeans.summary)}
         </div>
-        <div class="card">
-          <h3>🌳 Decision Tree Match-Winner Prediction (Pre-Match Only)</h3>
-          ${renderKPIs([
-            { icon: "🎯", label: "Accuracy", value: `${(dt.accuracy * 100).toFixed(1)}%`, caption: `Baseline: ${(dt.baseline_accuracy * 100).toFixed(1)}%` },
-            { icon: "📐", label: "Precision", value: `${(dt.precision * 100).toFixed(1)}%`, caption: "Team1 Win" },
-            { icon: "📡", label: "Recall", value: `${(dt.recall * 100).toFixed(1)}%`, caption: "Team1 Win" },
-            { icon: "⚖️", label: "F1 Score", value: `${(dt.f1 * 100).toFixed(1)}%`, caption: `Test N=${dt.test_size}` },
-          ])}
-          <div class="insight-box"><strong>Honest Discussion:</strong> ${dt.discussion}</div>
-          <div id="dtFeat"></div>
-        </div>
-        <div class="card">
-          <h3>🔗 Apriori Association Rules</h3>
-          ${renderTable(d.apriori.rules, "apriori")}
-        </div>`;
+        <div id="miningBody"></div>`;
 
-      const el = d.kmeans.elbow;
-      Plotly.newPlot("kmElbow", [
-        { x: el.map((r) => r.k), y: el.map((r) => r.inertia), name: "Inertia", type: "scatter", mode: "lines+markers" },
-        { x: el.map((r) => r.k), y: el.map((r) => r.silhouette), name: "Silhouette", yaxis: "y2", type: "scatter", mode: "lines+markers" },
-      ], plotlyLayout("Elbow & Silhouette Curve", "K", "Inertia", { yaxis2: { title: "Silhouette", overlaying: "y", side: "right" } }));
+      const runMining = async () => {
+        const d = await apiGet(`/api/mining?${buildQuery({ k: $("dmK").value, max_depth: $("dmDepth").value, min_support: $("dmSup").value, min_confidence: $("dmConf").value })}`);
+        if (d.empty) { $("miningBody").innerHTML = `<div class="banner info">No data in active filter selection.</div>`; return; }
+        const dt = d.decision_tree;
+        $("miningBody").innerHTML =
+          `<div class="card">
+            <h3>🧩 K-Means Player Segmentation (K=${d.kmeans.optimal_k})</h3>
+            ${d.kmeans.error ? `<div class="banner info">${d.kmeans.error}</div>` : `<div class="grid-2"><div id="kmElbow"></div><div id="kmScatter"></div></div>${renderTable(d.kmeans.summary)}`}
+          </div>
+          <div class="card">
+            <h3>🌳 Decision Tree Match-Winner Prediction (Pre-Match Only)</h3>
+            ${dt.error ? `<div class="banner info">${dt.error}</div>` : `
+              ${renderKPIs([
+                { icon: "🎯", label: "Accuracy", value: `${(dt.accuracy * 100).toFixed(1)}%`, caption: `Baseline: ${(dt.baseline_accuracy * 100).toFixed(1)}%` },
+                { icon: "📐", label: "Precision", value: `${(dt.precision * 100).toFixed(1)}%`, caption: "Team1 Win" },
+                { icon: "📡", label: "Recall", value: `${(dt.recall * 100).toFixed(1)}%`, caption: "Team1 Win" },
+                { icon: "⚖️", label: "F1 Score", value: `${(dt.f1 * 100).toFixed(1)}%`, caption: `Test N=${dt.test_size}` },
+              ])}
+              <div class="insight-box"><strong>Honest Discussion:</strong> ${dt.discussion}</div>
+              <div id="dtFeat"></div>`}
+          </div>
+          <div class="card">
+            <h3>🔗 Apriori Association Rules (${d.apriori.transactions_count || 0} innings)</h3>
+            ${d.apriori.error ? `<div class="banner info">${d.apriori.error}</div>` : renderTable(d.apriori.rules, "apriori")}
+          </div>`;
 
-      const pls = d.kmeans.players;
-      const labels = [...new Set(pls.map((p) => p.cluster_label))];
-      Plotly.newPlot("kmScatter", labels.map((lbl, i) => {
-        const sub = pls.filter((p) => p.cluster_label === lbl);
-        return { x: sub.map((p) => p.strike_rate), y: sub.map((p) => p.runs), text: sub.map((p) => p.batter), mode: "markers", type: "scatter", name: lbl, marker: { size: 9, color: state.meta.colorblind_palette[i % 8] } };
-      }), plotlyLayout("Player Clusters (SR vs Runs)", "Strike Rate", "Runs"));
+        if (!d.kmeans.error) {
+          const el = d.kmeans.elbow;
+          Plotly.newPlot("kmElbow", [
+            { x: el.map((r) => r.k), y: el.map((r) => r.inertia), name: "Inertia", type: "scatter", mode: "lines+markers" },
+            { x: el.map((r) => r.k), y: el.map((r) => r.silhouette), name: "Silhouette", yaxis: "y2", type: "scatter", mode: "lines+markers" },
+          ], plotlyLayout("Elbow & Silhouette Curve", "K", "Inertia", { yaxis2: { title: "Silhouette", overlaying: "y", side: "right" } }));
 
-      const fi = [...dt.feature_importance].reverse();
-      Plotly.newPlot("dtFeat", [{ x: fi.map((r) => r.importance), y: fi.map((r) => r.feature), type: "bar", orientation: "h", marker: { color: "#0072B2" } }], plotlyLayout("Top Pre-Match Feature Importances", "Importance", "Feature"));
+          const pls = d.kmeans.players;
+          const labels = [...new Set(pls.map((p) => p.cluster_label))];
+          Plotly.newPlot("kmScatter", labels.map((lbl, i) => {
+            const sub = pls.filter((p) => p.cluster_label === lbl);
+            return { x: sub.map((p) => p.strike_rate), y: sub.map((p) => p.runs), text: sub.map((p) => p.batter), mode: "markers", type: "scatter", name: lbl, marker: { size: 9, color: state.meta.colorblind_palette[i % 8] } };
+          }), plotlyLayout("Player Clusters (SR vs Runs)", "Strike Rate", "Runs"));
+        }
+
+        if (!dt.error && dt.feature_importance.length) {
+          const fi = [...dt.feature_importance].reverse();
+          Plotly.newPlot("dtFeat", [{ x: fi.map((r) => r.importance), y: fi.map((r) => r.feature), type: "bar", orientation: "h", marker: { color: "#0072B2" } }], plotlyLayout("Top Pre-Match Feature Importances", "Importance", "Feature"));
+        }
+      };
+
+      $("dmK").oninput = (e) => ($("lblK").textContent = e.target.value);
+      $("dmDepth").oninput = (e) => ($("lblDepth").textContent = e.target.value);
+      $("dmSup").oninput = (e) => ($("lblSup").textContent = e.target.value);
+      $("dmConf").oninput = (e) => ($("lblConf").textContent = e.target.value);
+      $("btnRunMining").onclick = runMining;
+      await runMining();
     }
 
     else if (state.page === "quality") {
       const d = await apiGet("/api/quality");
       const s = d.sanity_checks;
       const qr = d.quality_report;
+      const buildMissingRows = (before, after) => {
+        const cols = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])].sort();
+        return cols.map((c) => ({
+          column: c,
+          missing_before: (before[c] || {}).missing_count || 0,
+          pct_before: (before[c] || {}).missing_pct || 0,
+          missing_after: (after[c] || {}).missing_count || 0,
+          pct_after: (after[c] || {}).missing_pct || 0,
+        }));
+      };
       root.innerHTML =
         renderHeader("Data Quality & Wrangling Audit", "Before/after cleaning audit, IQR outlier policy, and official sanity checks.") +
         renderKPIs([
@@ -383,8 +495,12 @@ async function loadPage() {
           { icon: "👑", label: "Sanity Top Scorer", value: s.top_run_scorer, caption: `${s.top_run_scorer_runs.toLocaleString()} runs` },
           { icon: "🎯", label: "Sanity Top Bowler", value: s.top_wicket_taker, caption: `${s.top_wicket_taker_wickets} wickets` },
         ]) +
-        `<div class="card"><h3>Sanity Checks</h3><pre>${JSON.stringify(s, null, 2)}</pre></div>
-         <div class="card"><h3>IQR Outlier Audit</h3><pre>${JSON.stringify(qr.deliveries.iqr_ball_runs, null, 2)}</pre></div>`;
+        `<div class="grid-2">
+          <div class="card"><h3>Matches Missing Values (Before vs After)</h3>${renderTable(buildMissingRows(qr.matches.missing_before, qr.matches.missing_after))}</div>
+          <div class="card"><h3>Deliveries Missing Values (Before vs After)</h3>${renderTable(buildMissingRows(qr.deliveries.missing_before, qr.deliveries.missing_after))}</div>
+        </div>
+        <div class="card"><h3>IQR Outlier Audit (Retained Genuine High Scores)</h3><pre>${JSON.stringify(qr.deliveries.iqr_ball_runs, null, 2)}</pre></div>
+        <div class="card"><h3>Sanity Checks Summary</h3><pre>${JSON.stringify(s, null, 2)}</pre></div>`;
     }
 
     else if (state.page === "preview") {
@@ -392,7 +508,8 @@ async function loadPage() {
       root.innerHTML =
         renderHeader("Dataset Preview & Export", `Showing up to 50 rows (${d.matches_count.toLocaleString()} matches, ${d.deliveries_count.toLocaleString()} deliveries).`) +
         `<div class="card"><h3>Matches Sample</h3>${renderTable(d.matches, "matches")}</div>
-         <div class="card"><h3>Deliveries Sample</h3>${renderTable(d.deliveries)}</div>`;
+         <div class="card"><h3>Deliveries Sample</h3>${renderTable(d.deliveries)}</div>
+         <div class="card"><h3>Matches Summary Statistics (describe)</h3>${renderTable(d.matches_describe)}</div>`;
     }
   } catch (err) {
     $("errorBanner").textContent = err.message;

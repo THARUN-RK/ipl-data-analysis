@@ -1,161 +1,94 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IPL Cricket Data Analysis — Data Wrangling &amp; Data Mining</title>
+  <title>IPL Cricket Data Mining & Analytics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --text: #1e293b;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --primary: #0b2545;
-      --accent: #f57c00;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-    }
-    .hero {
-      background: linear-gradient(135deg, #0b2545 0%, #163a6b 70%, #f57c00 140%);
-      color: #ffffff;
-      padding: 3rem 1.5rem;
-      text-align: center;
-    }
-    .hero h1 {
-      font-family: 'Poppins', sans-serif;
-      font-size: 2rem;
-      margin: 0 0 0.6rem;
-    }
-    .hero p {
-      max-width: 720px;
-      margin: 0 auto 1.5rem;
-      opacity: 0.92;
-    }
-    .btn-row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-    }
-    .btn {
-      display: inline-block;
-      padding: 0.65rem 1.2rem;
-      border-radius: 10px;
-      font-weight: 600;
-      text-decoration: none;
-      font-size: 0.92rem;
-    }
-    .btn-accent { background: var(--accent); color: #ffffff; }
-    .btn-outline { border: 1px solid rgba(255,255,255,0.5); color: #ffffff; }
-    .container {
-      max-width: 1020px;
-      margin: 2rem auto;
-      padding: 0 1.25rem;
-    }
-    .notice {
-      background: #fff7ed;
-      border: 1px solid #fdba74;
-      border-left: 4px solid var(--accent);
-      border-radius: 10px;
-      padding: 1rem 1.2rem;
-      margin-bottom: 1.5rem;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 1.15rem 1.25rem;
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
-    }
-    .card h3 {
-      font-family: 'Poppins', sans-serif;
-      margin: 0 0 0.5rem;
-      color: var(--primary);
-      font-size: 1.05rem;
-    }
-    pre {
-      background: #0f172a;
-      color: #f8fafc;
-      padding: 1rem;
-      border-radius: 10px;
-      overflow-x: auto;
-      font-size: 0.86rem;
-    }
-    footer {
-      text-align: center;
-      padding: 1.5rem;
-      color: var(--muted);
-      font-size: 0.85rem;
-    }
-  </style>
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <link rel="stylesheet" href="web/static/styles.css" />
+  <script>window.IPL_STATIC_MODE = true;</script>
 </head>
 <body>
-  <header class="hero">
-    <h1>🏏 IPL Cricket Data Analysis</h1>
-    <p>
-      BE CSE Mini-Project demonstrating end-to-end <strong>Data Wrangling</strong>,
-      cricket-rule-accurate analytics, <strong>Data Mining</strong> (K-Means, Decision Tree, Apriori),
-      and an interactive <strong>Flask + Plotly.js Web UI</strong>.
-    </p>
-    <div class="btn-row">
-      <a class="btn btn-accent" href="https://github.com/THARUN-RK/ipl-data-analysis" target="_blank" rel="noopener">View Source on GitHub</a>
-      <a class="btn btn-outline" href="https://www.kaggle.com/datasets/patrickb1912/ipl-complete-dataset-20082020" target="_blank" rel="noopener">Download Kaggle Dataset</a>
-    </div>
-  </header>
-
-  <main class="container">
-    <div class="notice">
-      <strong>Why doesn't the live dashboard run directly on github.io?</strong><br />
-      GitHub Pages only hosts static files and cannot execute Python/scikit-learn/Flask backends.
-      To use the interactive 9-page Web UI with live filtering and ML models, run the Flask server locally and open
-      <code>http://127.0.0.1:5000</code>.
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <h3>1. Data Wrangling &amp; Cleaning</h3>
-        <p>Schema validation with column-variant mapping, missing-value before/after audit, deduplication, team/venue/season standardization, and IQR outlier flagging.</p>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-title">🏏 IPL Analytics</div>
+        <div class="brand-sub">Data Wrangling &amp; Mining</div>
       </div>
-      <div class="card">
-        <h3>2. Cricket Domain Rules</h3>
-        <p>Batting average = runs / dismissals, wides excluded from balls faced, byes/leg-byes excluded from bowler runs, and run-outs excluded from bowler wickets.</p>
-      </div>
-      <div class="card">
-        <h3>3. Data Mining Algorithms</h3>
-        <p><strong>K-Means</strong> player segmentation (Elbow + Silhouette), <strong>Decision Tree</strong> pre-match winner predictor, and <strong>Apriori</strong> innings-level tactical rules.</p>
-      </div>
-    </div>
 
-    <div class="card">
-      <h3>Quickstart: Launch the Local Web UI</h3>
-      <pre>git clone https://github.com/THARUN-RK/ipl-data-analysis.git
-cd ipl-data-analysis
-pip install -r requirements.txt
-# Place matches.csv and deliveries.csv in dataset/
-python main.py
-python web/server.py
-# Open http://127.0.0.1:5000 in your browser</pre>
-    </div>
-  </main>
+      <button class="theme-toggle" id="themeToggle" type="button" title="Switch Light / Dark Mode">
+        🌙 Dark Mode
+      </button>
 
-  <footer>
-    IPL Cricket Data Analysis &bull; Built with Python, pandas, scikit-learn, mlxtend, Flask &amp; Plotly.js
-  </footer>
+      <nav class="nav-list" id="navList">
+        <button class="nav-btn active" data-page="overview">🏠 Overview</button>
+        <button class="nav-btn" data-page="player">🔎 Player Performance</button>
+        <button class="nav-btn" data-page="batting">🏆 Batting</button>
+        <button class="nav-btn" data-page="bowling">🎯 Bowling</button>
+        <button class="nav-btn" data-page="teams">🛡️ Team Performance</button>
+        <button class="nav-btn" data-page="matches">📅 Match Analysis</button>
+        <button class="nav-btn" data-page="venues">🏟️ Venue Analysis</button>
+        <button class="nav-btn" data-page="mining">🧠 Data Mining</button>
+        <button class="nav-btn" data-page="quality">📋 Data Quality</button>
+        <button class="nav-btn" data-page="preview">📄 Dataset Preview</button>
+      </nav>
+
+      <div class="filters-panel">
+        <h3>Global Filters</h3>
+
+        <label class="filter-label" title="Filter matches from this IPL season onwards.">
+          Season From: <strong id="lblSeasonMin">-</strong>
+          <input type="range" id="filterSeasonMin" />
+        </label>
+
+        <label class="filter-label" title="Filter matches up to this IPL season.">
+          Season To: <strong id="lblSeasonMax">-</strong>
+          <input type="range" id="filterSeasonMax" />
+        </label>
+
+        <label class="filter-label" title="Hold Ctrl/Cmd to select multiple franchises.">
+          Teams (Multi-select)
+          <select id="filterTeams" multiple size="4"></select>
+        </label>
+
+        <label class="filter-label" title="Hold Ctrl/Cmd to select multiple stadiums.">
+          Venues (Multi-select)
+          <select id="filterVenues" multiple size="3"></select>
+        </label>
+
+        <details class="thresholds-box">
+          <summary>⚙️ Metric Thresholds</summary>
+          <label class="filter-label" title="Minimum career runs for Batting Average.">
+            Min Runs: <strong id="lblMinRuns">500</strong>
+            <input type="range" id="filterMinRuns" min="50" max="2000" step="50" value="500" />
+          </label>
+          <label class="filter-label" title="Minimum legal balls for Strike Rate & K-Means.">
+            Min Balls: <strong id="lblMinBalls">300</strong>
+            <input type="range" id="filterMinBalls" min="50" max="1500" step="50" value="300" />
+          </label>
+          <label class="filter-label" title="Minimum overs bowled for Economy.">
+            Min Overs: <strong id="lblMinOvers">30</strong>
+            <input type="range" id="filterMinOvers" min="5" max="150" step="5" value="30" />
+          </label>
+        </details>
+
+        <div class="filter-actions">
+          <button class="btn-primary" id="btnApplyFilters" type="button">Apply Filters</button>
+          <button class="btn-secondary" id="btnResetFilters" type="button">🔄 Reset</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div id="loadingBanner" class="banner info hidden">Loading IPL analytics...</div>
+      <div id="errorBanner" class="banner error hidden"></div>
+      <div id="pageRoot"></div>
+    </main>
+  </div>
+
+  <script src="web/static/app.js"></script>
 </body>
 </html>

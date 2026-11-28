@@ -30,10 +30,11 @@ IPL-Data-Analysis/
 
 ## Dataset Setup
 
-1. Download **IPL Complete Dataset (2008-2024)** from Kaggle:
-   `https://www.kaggle.com/datasets/patrickb1912/ipl-complete-dataset-20082020`
-2. Place `matches.csv` and `deliveries.csv` inside `dataset/`.
-3. The schema validator in `src/data_cleaning.py` automatically handles column variants (`id`↔`match_id`, `batsman`↔`batter`, `win_by_runs`↔`result_margin`, etc.).
+Place either of these supported IPL dataset pairs inside `dataset/`:
+- **2008–2026 Relational Dataset**: `IPL_Matches_Data_2008_2026.csv` (or `ipl_matches_data.csv`) + `ball_by_ball_data.csv` (with `teams_data.csv` & `players-data-updated.csv` for ID resolution).
+- **Classic Kaggle Dataset (2008–2024)**: `matches.csv` + `deliveries.csv` (`https://www.kaggle.com/datasets/patrickb1912/ipl-complete-dataset-20082020`).
+
+The schema validator in `src/data_cleaning.py` automatically detects the files, resolves numeric IDs, and maps column variants (`id`↔`match_id`, `batsman`↔`batter`, `over_number`↔`over`, `win_by_runs`↔`result_margin`, etc.).
 
 ---
 

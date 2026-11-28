@@ -82,14 +82,15 @@ def _ensure_data() -> Tuple[Optional[pd.DataFrame], Optional[pd.DataFrame], Opti
 
 
 def _df_to_records(df: pd.DataFrame) -> List[Dict[str, Any]]:
-    """Convert DataFrame to JSON-safe list of dicts (NaN/NaT -> None)."""
+    """Convert DataFrame to JSON-safe list of dicts (NaN/NaT/Inf -> None)."""
     if df is None or df.empty:
         return []
     clean = df.copy()
     for col in clean.columns:
         if pd.api.types.is_datetime64_any_dtype(clean[col]):
             clean[col] = clean[col].dt.strftime("%Y-%m-%d")
-    clean = clean.replace({np.nan: None})
+    clean = clean.replace([np.inf, -np.inf], np.nan)
+    clean = clean.astype(object).where(pd.notnull(clean), None)
     return clean.to_dict(orient="records")
 
 
@@ -100,6 +101,8 @@ def _apply_filters(
     """Apply season_min, season_max, teams, and venues query parameters."""
     s_min = request.args.get("season_min", type=int)
     s_max = request.args.get("season_max", type=int)
+    if s_min is not None and s_max is not None and s_min > s_max:
+        s_min, s_max = s_max, s_min
     teams_raw = request.args.get("teams", default="", type=str)
     venues_raw = request.args.get("venues", default="", type=str)
 

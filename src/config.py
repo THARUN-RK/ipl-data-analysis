@@ -13,6 +13,7 @@ NOTEBOOKS_DIR: Path = BASE_DIR / "notebooks"
 
 MATCHES_RAW_PATH: Path = DATASET_DIR / "matches.csv"
 DELIVERIES_RAW_PATH: Path = DATASET_DIR / "deliveries.csv"
+ALT_NEW_MATCHES_RAW_PATH: Path = DATASET_DIR / "IPL_Matches_Data_2008_2026.csv"
 NEW_MATCHES_RAW_PATH: Path = DATASET_DIR / "ipl_matches_data.csv"
 NEW_DELIVERIES_RAW_PATH: Path = DATASET_DIR / "ball_by_ball_data.csv"
 TEAMS_DATA_PATH: Path = DATASET_DIR / "teams_data.csv"

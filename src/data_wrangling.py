@@ -91,6 +91,18 @@ def wrangle_ipl_data(
     ]
     available_match_cols = [c for c in match_cols_to_merge if c in matches_df.columns]
 
+    # Step 3b: Referential integrity check between matches and deliveries
+    match_ids = set(matches_df["match_id"].unique())
+    delivery_match_ids = set(deliveries_df["match_id"].unique())
+    orphan_deliveries = len(delivery_match_ids - match_ids)
+    matches_without_deliveries = len(match_ids - delivery_match_ids)
+    if orphan_deliveries > 0 or matches_without_deliveries > 0:
+        logger.warning(
+            "Referential integrity check: %d orphan match_ids in deliveries, %d matches without deliveries",
+            orphan_deliveries,
+            matches_without_deliveries,
+        )
+
     # Inner join keeps only deliveries belonging to valid, deduplicated matches
     wrangled = deliveries_df.merge(
         matches_df[available_match_cols],
