@@ -9,10 +9,30 @@ import numpy as np
 import pandas as pd
 
 from src.config import (
+    APRIORI_MIN_CONFIDENCE,
+    APRIORI_MIN_SUPPORT,
+    DECISION_TREE_TEST_RATIO,
     DEFAULT_MIN_BALLS_BATTING,
+    DEFAULT_MIN_BALLS_CLUSTERING,
     DEFAULT_MIN_OVERS_BOWLING,
     DEFAULT_MIN_RUNS_BATTING,
+    KMEANS_K_RANGE,
+    RANDOM_STATE,
 )
+from mlxtend.frequent_patterns import apriori, association_rules
+from sklearn.cluster import KMeans
+from sklearn.compose import ColumnTransformer
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    silhouette_score,
+)
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.tree import DecisionTreeClassifier
 
 logger = logging.getLogger(__name__)
 
@@ -417,4 +437,289 @@ def compute_match_stats(
         "venue_stats": venue_stats,
         "season_summary": season_summary,
         "season_winners": compute_season_winners(matches_df),
+    }
+
+
+# ---------------------------------------------------------------------------
+# E. Data Mining Algorithms (K-Means, Decision Tree, Apriori)
+# ---------------------------------------------------------------------------
+def _label_clusters_plain_english(summary_df: pd.DataFrame) -> Dict[int, str]:
+    """Generate data-driven plain-English archetypes from cluster centroids."""
+    labels: Dict[int, str] = {}
+    if summary_df.empty:
+        return labels
+
+    runs_med = summary_df["runs"].median()
+    sr_med = summary_df["strike_rate"].median()
+    avg_med = summary_df["average"].median()
+
+    for _, row in summary_df.iterrows():
+        cid = int(row["cluster"])
+        high_runs = row["runs"] >= runs_med
+        high_sr = row["strike_rate"] >= sr_med
+        high_avg = row["average"] >= avg_med
+
+        if high_runs and high_avg and high_sr:
+            desc = "Elite All-Round Match Winners (High Volume, Avg & SR)"
+        elif high_runs and high_avg:
+            desc = "Consistent Run-Machine Anchors (High Volume & Avg)"
+        elif high_sr and not high_avg:
+            desc = "Explosive Power-Hitters / Finishers (High SR & Boundary %)"
+        elif high_avg and not high_runs:
+            desc = "Efficient Accumulators (Solid Avg, Moderate Volume)"
+        elif high_sr:
+            desc = "Aggressive Impact Batters (High Strike Rate)"
+        else:
+            desc = "Support / Lower-Volume Batters (Lower Runs & SR)"
+        labels[cid] = desc
+    return labels
+
+
+def run_kmeans_player_clustering(
+    wrangled_df: pd.DataFrame,
+    min_balls: int = DEFAULT_MIN_BALLS_CLUSTERING,
+    n_clusters: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Segment batsmen using K-Means on standardized batting features.
+
+    Features: runs, strike_rate, average, boundary_pct.
+    Uses Elbow (inertia) and Silhouette score to evaluate K in KMEANS_K_RANGE.
+    """
+    stats = compute_batting_stats(wrangled_df)
+    feature_cols = ["runs", "strike_rate", "average", "boundary_pct"]
+    eligible = stats[(stats["balls"] >= min_balls) & stats["average"].notna()].copy()
+
+    if len(eligible) < 6:
+        return {
+            "clustered_players": pd.DataFrame(),
+            "elbow_df": pd.DataFrame(),
+            "cluster_summary": pd.DataFrame(),
+            "optimal_k": 0,
+            "error": "Not enough players meet the minimum balls threshold for clustering.",
+        }
+
+    scaler = StandardScaler()
+    x_scaled = scaler.fit_transform(eligible[feature_cols])
+
+    k_min, k_max = KMEANS_K_RANGE
+    k_max = min(k_max, len(eligible) - 1)
+    k_rows = []
+    for k in range(k_min, k_max + 1):
+        km = KMeans(n_clusters=k, random_state=RANDOM_STATE, n_init=10)
+        preds = km.fit_predict(x_scaled)
+        sil = float(silhouette_score(x_scaled, preds))
+        k_rows.append({"k": k, "inertia": round(float(km.inertia_), 2), "silhouette": round(sil, 4)})
+
+    elbow_df = pd.DataFrame(k_rows)
+
+    if n_clusters is None:
+        # Prefer K >= 3 if available for richer segmentation, otherwise best silhouette
+        candidates = elbow_df[elbow_df["k"] >= 3] if (elbow_df["k"] >= 3).any() else elbow_df
+        optimal_k = int(candidates.loc[candidates["silhouette"].idxmax(), "k"])
+    else:
+        optimal_k = max(2, min(int(n_clusters), k_max))
+
+    final_km = KMeans(n_clusters=optimal_k, random_state=RANDOM_STATE, n_init=10)
+    eligible["cluster"] = final_km.fit_predict(x_scaled)
+
+    cluster_summary = (
+        eligible.groupby("cluster", as_index=False)
+        .agg(
+            player_count=("batter", "count"),
+            runs=("runs", "mean"),
+            strike_rate=("strike_rate", "mean"),
+            average=("average", "mean"),
+            boundary_pct=("boundary_pct", "mean"),
+        )
+        .round(2)
+    )
+
+    label_map = _label_clusters_plain_english(cluster_summary)
+    cluster_summary["cluster_label"] = cluster_summary["cluster"].map(label_map)
+    eligible["cluster_label"] = eligible["cluster"].map(label_map)
+
+    return {
+        "clustered_players": eligible.sort_values(["cluster", "runs"], ascending=[True, False]).reset_index(drop=True),
+        "elbow_df": elbow_df,
+        "cluster_summary": cluster_summary,
+        "optimal_k": optimal_k,
+        "error": None,
+    }
+
+
+def run_decision_tree_match_prediction(
+    matches_df: pd.DataFrame,
+    max_depth: int = 5,
+    test_ratio: float = DECISION_TREE_TEST_RATIO,
+) -> Dict[str, Any]:
+    """Predict match winner using strictly pre-match features and chronological split.
+
+    Pre-match features only: team1, team2, toss_winner, toss_decision, venue, season_year.
+    No leakage: excludes result_margin, player_of_match, and in-match stats.
+    """
+    decided = matches_df[~matches_df["is_no_result"]].copy()
+    decided = decided.sort_values(["date", "match_id"]).reset_index(drop=True)
+
+    if len(decided) < 40:
+        return {"error": "Not enough decided matches for chronological train/test split."}
+
+    decided["team1_won"] = (decided["winner"] == decided["team1"]).astype(int)
+
+    cat_features = ["team1", "team2", "toss_winner", "toss_decision", "venue"]
+    num_features = ["season_year"]
+    feature_cols = cat_features + num_features
+
+    split_idx = int(len(decided) * (1.0 - test_ratio))
+    train_df = decided.iloc[:split_idx]
+    test_df = decided.iloc[split_idx:]
+
+    x_train, y_train = train_df[feature_cols], train_df["team1_won"]
+    x_test, y_test = test_df[feature_cols], test_df["team1_won"]
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("cat", OneHotEncoder(handle_unknown="ignore"), cat_features),
+            ("num", "passthrough", num_features),
+        ]
+    )
+
+    clf = Pipeline(
+        steps=[
+            ("preprocessor", preprocessor),
+            (
+                "model",
+                DecisionTreeClassifier(
+                    max_depth=max_depth,
+                    min_samples_leaf=10,
+                    random_state=RANDOM_STATE,
+                ),
+            ),
+        ]
+    )
+    clf.fit(x_train, y_train)
+    y_pred = clf.predict(x_test)
+
+    majority_class = int(y_train.mode().iloc[0])
+    baseline_pred = np.full(len(y_test), majority_class)
+    baseline_acc = float(accuracy_score(y_test, baseline_pred))
+
+    ohe = clf.named_steps["preprocessor"].named_transformers_["cat"]
+    encoded_names = list(ohe.get_feature_names_out(cat_features)) + num_features
+    importances = clf.named_steps["model"].feature_importances_
+
+    feat_imp_df = (
+        pd.DataFrame({"feature": encoded_names, "importance": importances})
+        .sort_values("importance", ascending=False)
+        .head(15)
+        .reset_index(drop=True)
+    )
+
+    acc = float(accuracy_score(y_test, y_pred))
+    return {
+        "accuracy": round(acc, 4),
+        "baseline_accuracy": round(baseline_acc, 4),
+        "precision": round(float(precision_score(y_test, y_pred, zero_division=0)), 4),
+        "recall": round(float(recall_score(y_test, y_pred, zero_division=0)), 4),
+        "f1": round(float(f1_score(y_test, y_pred, zero_division=0)), 4),
+        "confusion_matrix": confusion_matrix(y_test, y_pred).tolist(),
+        "feature_importance": feat_imp_df,
+        "train_size": len(train_df),
+        "test_size": len(test_df),
+        "discussion": (
+            f"Pre-match Decision Tree accuracy is {acc:.1%} vs majority-class baseline "
+            f"{baseline_acc:.1%}. Modest accuracy is expected because pre-match metadata "
+            "(teams, toss, venue, season) cannot capture live match execution, player form, "
+            "or pitch deterioration without data leakage."
+        ),
+        "error": None,
+    }
+
+
+def run_apriori_association_rules(
+    wrangled_df: pd.DataFrame,
+    min_support: float = APRIORI_MIN_SUPPORT,
+    min_confidence: float = APRIORI_MIN_CONFIDENCE,
+) -> Dict[str, Any]:
+    """Mine innings-level tactical association rules using Apriori (mlxtend)."""
+    reg = wrangled_df[
+        (wrangled_df["is_super_over"] == 0)
+        & (wrangled_df["inning"].isin([1, 2]))
+        & (~wrangled_df["is_no_result"])
+    ].copy()
+
+    if reg.empty:
+        return {"rules": pd.DataFrame(), "top_rules": pd.DataFrame(), "error": "No innings data available."}
+
+    # Aggregate each match innings into a single transaction row
+    inn = (
+        reg.groupby(["match_id", "inning"], as_index=False)
+        .agg(
+            total_runs=("total_runs", "sum"),
+            boundaries=("is_boundary", "sum"),
+            batting_team_won=("batting_team_won", "first"),
+            batting_first=("batting_first", "first"),
+            toss_won_by_bat=("toss_winner", lambda s: s.iloc[0] == reg.loc[s.index, "batting_team"].iloc[0]),
+        )
+    )
+
+    pp = (
+        reg[reg["match_phase"] == "Powerplay"]
+        .groupby(["match_id", "inning"], as_index=False)
+        .agg(pp_runs=("total_runs", "sum"), pp_wickets=("is_wicket", "sum"))
+    )
+    death = (
+        reg[reg["match_phase"] == "Death"]
+        .groupby(["match_id", "inning"], as_index=False)
+        .agg(death_runs=("total_runs", "sum"))
+    )
+
+    inn = inn.merge(pp, on=["match_id", "inning"], how="left").merge(
+        death, on=["match_id", "inning"], how="left"
+    )
+    inn[["pp_runs", "pp_wickets", "death_runs"]] = inn[["pp_runs", "pp_wickets", "death_runs"]].fillna(0)
+
+    pp_med = inn["pp_runs"].median()
+    death_med = inn["death_runs"].median()
+    bnd_med = inn["boundaries"].median()
+
+    basket = pd.DataFrame(
+        {
+            "Powerplay_Runs_High": inn["pp_runs"] >= pp_med,
+            "Powerplay_Runs_Low": inn["pp_runs"] < pp_med,
+            "Early_Wickets": inn["pp_wickets"] >= 2,
+            "Death_Runs_High": inn["death_runs"] >= death_med,
+            "High_Boundaries": inn["boundaries"] >= bnd_med,
+            "Batting_First": inn["batting_first"],
+            "Chasing": ~inn["batting_first"],
+            "Toss_Won_By_Batting_Team": inn["toss_won_by_bat"],
+            "Won": inn["batting_team_won"],
+            "Lost": ~inn["batting_team_won"],
+        }
+    ).astype(bool)
+
+    freq = apriori(basket, min_support=min_support, use_colnames=True)
+    if freq.empty:
+        return {"rules": pd.DataFrame(), "top_rules": pd.DataFrame(), "error": "No frequent itemsets found at this support."}
+
+    rules = association_rules(freq, metric="confidence", min_threshold=min_confidence)
+    if rules.empty:
+        return {"rules": pd.DataFrame(), "top_rules": pd.DataFrame(), "error": "No rules met the confidence threshold."}
+
+    rules = rules.copy()
+    rules["antecedents"] = rules["antecedents"].apply(lambda s: ", ".join(sorted(list(s))))
+    rules["consequents"] = rules["consequents"].apply(lambda s: ", ".join(sorted(list(s))))
+    rules = rules[["antecedents", "consequents", "support", "confidence", "lift"]].sort_values(
+        ["lift", "confidence"], ascending=[False, False]
+    ).reset_index(drop=True)
+    rules[["support", "confidence", "lift"]] = rules[["support", "confidence", "lift"]].round(4)
+
+    # Highlight up to 3 interesting rules (preferring outcome-linked rules)
+    outcome_rules = rules[rules["consequents"].isin(["Won", "Lost"])]
+    top_rules = (outcome_rules if len(outcome_rules) >= 3 else rules).head(3).reset_index(drop=True)
+
+    return {
+        "rules": rules,
+        "top_rules": top_rules,
+        "transactions_count": len(basket),
+        "error": None,
     }
