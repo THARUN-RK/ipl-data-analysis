@@ -1,6 +1,6 @@
 # IPL Cricket Data Analysis Using Data Mining and Data Wrangling Techniques
 
-An undergraduate BE CSE mini-project demonstrating **end-to-end data wrangling**, **cricket-rule-accurate domain analytics**, **data mining algorithms** (K-Means, Decision Tree, Apriori), **static Matplotlib/Seaborn charts**, and an **interactive 9-page Streamlit + Plotly dashboard**.
+An undergraduate BE CSE mini-project demonstrating **end-to-end data wrangling**, **cricket-rule-accurate domain analytics**, **data mining algorithms** (K-Means, Decision Tree, Apriori), **static Matplotlib/Seaborn charts**, and an **interactive 9-page Flask + Plotly.js Web UI**.
 
 ---
 
@@ -8,7 +8,6 @@ An undergraduate BE CSE mini-project demonstrating **end-to-end data wrangling**
 
 ```text
 IPL-Data-Analysis/
-├── .streamlit/config.toml
 ├── dataset/                    # Place Kaggle matches.csv & deliveries.csv here
 ├── notebooks/
 │   └── IPL_Analysis.ipynb      # Generated via src/generate_notebook.py
@@ -19,12 +18,9 @@ IPL-Data-Analysis/
 │   ├── data_mining.py          # Batting/Bowling/Team/Match analytics + K-Means/DT/Apriori
 │   ├── visualization.py        # 8 static PNG charts saved to outputs/
 │   └── generate_notebook.py    # nbformat script generating notebooks/IPL_Analysis.ipynb
-├── dashboard/
-│   ├── app.py                  # Streamlit entry point & global filter routing
-│   ├── components.py           # KPI cards, insight captions, styled tables
-│   ├── theme.py                # Shared Plotly template & team color helper
-│   ├── styles.css              # Light/Dark compatible design system
-│   └── views/                  # 9 modular dashboard pages
+├── web/
+│   ├── server.py               # Flask REST API & static Web UI server
+│   └── static/                 # index.html, styles.css, app.js (Plotly.js SPA)
 ├── outputs/                    # Cleaned CSVs, quality JSON, and 8 PNG charts
 ├── main.py                     # CLI pipeline runner
 └── requirements.txt
@@ -53,8 +49,8 @@ python main.py
 # 3. (Optional) Regenerate the Jupyter Notebook
 python -m src.generate_notebook
 
-# 4. Launch the interactive Streamlit dashboard
-streamlit run dashboard/app.py
+# 4. Launch the interactive Web UI (http://127.0.0.1:5000)
+python web/server.py
 ```
 
 ---

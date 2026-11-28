@@ -92,8 +92,9 @@ def main() -> int:
     for name, path in charts.items():
         print(f"  {name:<22}: {Path(path).name}")
 
-    print("\nPipeline complete! Launch dashboard with:")
-    print("  streamlit run dashboard/app.py\n")
+    print("\nPipeline complete! Launch the Web UI with:")
+    print("  python web/server.py")
+    print("  Then open http://127.0.0.1:5000 in your browser.\n")
     return 0
 
 
