@@ -346,6 +346,8 @@ def api_batting() -> Response:
             "most_hundreds": _df_to_records(most_hundreds),
             "orange_cap": _df_to_records(extra["orange_cap"]),
             "runs_by_over": _df_to_records(extra["runs_by_over"]),
+            "batting_phase": _df_to_records(extra["batting_phase"]),
+            "season_trends": _df_to_records(extra["season_trends"]),
         }
     )
 
@@ -380,6 +382,7 @@ def api_bowling() -> Response:
             "phase_economy": _df_to_records(phase_df),
             "purple_cap": _df_to_records(extra["purple_cap"]),
             "wicket_distribution": _df_to_records(extra["wicket_distribution"]),
+            "season_trends": _df_to_records(extra["season_trends"]),
         }
     )
 
@@ -485,6 +488,7 @@ def api_mining() -> Response:
                 "cols": list(corr_df.columns),
                 "z": corr_df.values.tolist(),
             } if not corr_df.empty else {"cols": [], "z": []},
+            "player_valuation": _df_to_records(compute_extra_analytics(matches_f, wrangled_f)["player_valuation"]),
         }
     )
 

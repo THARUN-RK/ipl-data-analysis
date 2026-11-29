@@ -812,6 +812,62 @@ def compute_extra_analytics(
         .assign(win_pct=lambda d: (d["won"] * 100.0).round(1))
     )
 
+    # Batting phase performance (Powerplay, Middle, Death)
+    bat_phase = (
+        reg.groupby("match_phase", as_index=False)
+        .agg(
+            runs=("batsman_runs", "sum"),
+            balls=("is_batter_ball", "sum"),
+            fours=("is_four", "sum"),
+            sixes=("is_six", "sum"),
+        )
+    )
+    bat_phase["strike_rate"] = np.where(
+        bat_phase["balls"] > 0, np.round((bat_phase["runs"] / bat_phase["balls"]) * 100.0, 2), 0.0
+    )
+    bat_phase["boundary_pct"] = np.where(
+        bat_phase["runs"] > 0,
+        np.round(((bat_phase["fours"] * 4 + bat_phase["sixes"] * 6) / bat_phase["runs"]) * 100.0, 2),
+        0.0,
+    )
+    bat_phase["match_phase"] = pd.Categorical(bat_phase["match_phase"], categories=["Powerplay", "Middle", "Death"], ordered=True)
+    bat_phase = bat_phase.sort_values("match_phase")
+
+    # Season-wise total runs & wickets
+    season_trends = (
+        reg.groupby("season_year", as_index=False)
+        .agg(runs=("total_runs", "sum"), wickets=("is_bowler_wicket", "sum"), sixes=("is_six", "sum"))
+        .sort_values("season_year")
+    )
+
+    # Data-driven player valuation index (computed purely from real IPL stats)
+    bowl_stats = compute_bowling_stats(wrangled_df)
+    merged_val = bat_stats[["batter", "runs", "strike_rate", "average"]].merge(
+        bowl_stats[["bowler", "wickets", "economy"]],
+        left_on="batter",
+        right_on="bowler",
+        how="outer",
+    )
+    merged_val["player"] = merged_val["batter"].fillna(merged_val["bowler"])
+    merged_val[["runs", "strike_rate", "wickets"]] = merged_val[["runs", "strike_rate", "wickets"]].fillna(0)
+    merged_val["role"] = np.where(
+        (merged_val["runs"] >= 500) & (merged_val["wickets"] >= 25),
+        "All-Rounder",
+        np.where(merged_val["wickets"] >= 30, "Bowler", "Batter"),
+    )
+    merged_val["impact_score"] = np.round(
+        (merged_val["runs"] * 0.015)
+        + (merged_val["wickets"] * 0.65)
+        + (merged_val["strike_rate"] * 0.12),
+        2,
+    )
+    valuation_top = (
+        merged_val[["player", "role", "runs", "strike_rate", "wickets", "economy", "impact_score"]]
+        .sort_values("impact_score", ascending=False)
+        .head(25)
+        .reset_index(drop=True)
+    )
+
     return {
         "orange_cap": orange_cap,
         "purple_cap": purple_cap,
@@ -819,4 +875,7 @@ def compute_extra_analytics(
         "wicket_distribution": wicket_dist,
         "batting_corr": corr_df,
         "team_season": team_season,
+        "batting_phase": bat_phase,
+        "season_trends": season_trends,
+        "player_valuation": valuation_top,
     }

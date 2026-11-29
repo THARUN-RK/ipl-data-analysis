@@ -429,14 +429,25 @@ async function loadPage() {
         state.selectedPlayer = name;
         const pd = await apiGet(`/api/player?${buildQuery({ name })}`);
         const p = pd.profile;
+        const roleTag = (p.runs >= 500 && p.wickets >= 25) ? "All-Rounder" : (p.wickets >= 30 ? "Specialist Bowler" : "Specialist Batter");
+        const savedNote = localStorage.getItem(`ipl_scout_${p.name}`) || "";
         $("playerProfileCard").innerHTML = `
           <div class="player-profile-card">
             ${playerAvatarHtml(p.name, 68)}
             <div>
-              <h2 style="margin:0;">${p.name}</h2>
+              <h2 style="margin:0;">${p.name} <span class="chip" style="vertical-align:middle;">${roleTag}</span></h2>
               <div style="color:var(--text-muted);font-size:0.86rem;">Highest Score: <strong>${p.highest_score}</strong> &bull; Overs Bowled: <strong>${p.overs}</strong></div>
             </div>
+          </div>
+          <div class="controls-row" style="margin-bottom:0.75rem;">
+            <input type="text" id="scoutNoteInp" value="${savedNote.replace(/"/g, "&quot;")}" placeholder="Add private scouting note for ${p.name}..." style="flex:1;min-width:220px;" />
+            <button class="btn-secondary" id="btnSaveScoutNote" type="button">Save Scout Note</button>
           </div>`;
+        $("btnSaveScoutNote").onclick = () => {
+          localStorage.setItem(`ipl_scout_${p.name}`, $("scoutNoteInp").value);
+          $("btnSaveScoutNote").textContent = "Saved ✓";
+          setTimeout(() => ($("btnSaveScoutNote").textContent = "Save Scout Note"), 1500);
+        };
         $("playerKpis").innerHTML = renderKPIs([
           { icon: "flame", label: "Total Runs", value: p.runs.toLocaleString(), caption: `4s: ${p.fours} | 6s: ${p.sixes}` },
           { icon: "trending-up", label: "Batting Avg", value: p.average ?? "N/A", caption: `SR: ${p.strike_rate}` },
@@ -543,12 +554,23 @@ async function loadPage() {
           ${chartCard("batChart", "Leaderboard Chart")}
           ${chartCard("batOverChart", "Runs & Run Rate by Over (1–20)")}
         </div>
-        <div class="card"><div id="batTable"></div></div>`;
+        <div class="grid-2">
+          ${chartCard("batPhaseChart", "Phase-Wise Batting (Powerplay / Middle / Death)")}
+          <div class="card"><h3>Batting Leaderboard Table</h3><div id="batTable"></div></div>
+        </div>`;
 
       const rbo = Array.isArray(d.runs_by_over) ? d.runs_by_over.filter(Boolean) : [];
       Plotly.newPlot("batOverChart", [
         { x: rbo.map((overRow) => overRow?.over_num ?? 0), y: rbo.map((overRow) => overRow?.avg_runs ?? 0), name: "Avg Runs/Over", type: "scatter", mode: "lines+markers", line: { color: "#facc15", width: 3 } },
       ], plotlyLayout("", "Over", "Runs per Over"), { responsive: true });
+
+      const bp = Array.isArray(d.batting_phase) ? d.batting_phase.filter(Boolean) : [];
+      if (bp.length) {
+        Plotly.newPlot("batPhaseChart", [
+          { x: bp.map((row) => row.match_phase), y: bp.map((row) => row.strike_rate), name: "Strike Rate", type: "bar", marker: { color: "#f97316" } },
+          { x: bp.map((row) => row.match_phase), y: bp.map((row) => row.boundary_pct), name: "Boundary %", type: "bar", marker: { color: "#38bdf8" } },
+        ], plotlyLayout("", "Match Phase", "Rate / %", { barmode: "group" }), { responsive: true });
+      }
 
       const showBatTab = (key) => {
         const rows = Array.isArray(d[key]) ? d[key].filter(Boolean) : [];
@@ -595,13 +617,18 @@ async function loadPage() {
         </div>
         <div class="grid-2">
           ${chartCard("bowlPhase", "Economy by Match Phase")}
-          <div class="card"><h3>Detailed Bowling Table</h3><div id="bowlTable"></div></div>
-        </div>`;
+          ${chartCard("bowlSeasonChart", "Total Wickets by Season")}
+        </div>
+        <div class="card"><h3>Detailed Bowling Table</h3><div id="bowlTable"></div></div>`;
 
       const wd = d.wicket_distribution || [];
-      Plotly.newPlot("bowlWktDist", [{ labels: wd.map((r) => r.dismissal_kind), values: wd.map((r) => r.count), type: "pie", hole: 0.45 }], plotlyLayout(""), { responsive: true });
+      Plotly.newPlot("bowlWktDist", [{ labels: wd.map((row) => row.dismissal_kind), values: wd.map((row) => row.count), type: "pie", hole: 0.45 }], plotlyLayout(""), { responsive: true });
       const p = d.phase_economy || [];
-      Plotly.newPlot("bowlPhase", [{ x: p.map((r) => r.match_phase), y: p.map((r) => r.economy), type: "bar", marker: { color: ["#38bdf8", "#facc15", "#f97316"] } }], plotlyLayout("", "Phase", "Economy (RPO)"), { responsive: true });
+      Plotly.newPlot("bowlPhase", [{ x: p.map((row) => row.match_phase), y: p.map((row) => row.economy), type: "bar", marker: { color: ["#38bdf8", "#facc15", "#f97316"] } }], plotlyLayout("", "Phase", "Economy (RPO)"), { responsive: true });
+      const stW = Array.isArray(d.season_trends) ? d.season_trends.filter(Boolean) : [];
+      if (stW.length) {
+        Plotly.newPlot("bowlSeasonChart", [{ x: stW.map((row) => row.season_year), y: stW.map((row) => row.wickets), type: "scatter", mode: "lines+markers", line: { color: "#10b981", width: 3 } }], plotlyLayout("", "Season", "Bowler Wickets"), { responsive: true });
+      }
 
       const showBowlTab = (key) => {
         const rows = d[key] || [];
@@ -755,10 +782,16 @@ async function loadPage() {
               <div class="insight-box"><strong>Explainability:</strong> ${dt.discussion}</div>
               <div class="grid-2">
                 ${chartCard("dtFeat", "Top Pre-Match Feature Importances")}
-                ${chartCard("dmCorr", "Batting Metrics Correlation Heatmap")}
-              </div>`}
+                ${chartCard("dtCM", "Decision Tree Confusion Matrix")}
+              </div>
+              ${chartCard("dmCorr", "Batting Metrics Correlation Heatmap")}`}
           </div>
-          <div class="card"><h3>Apriori Association Rules (${d.apriori.transactions_count || 0} innings)</h3><div id="apTbl"></div></div>`;
+          <div class="card"><h3>Apriori Association Rules (${d.apriori.transactions_count || 0} innings)</h3><div id="apTbl"></div></div>
+          <div class="card">
+            <h3>Auction &amp; Squad Intelligence: Data-Driven Player Valuation Index</h3>
+            <p style="font-size:0.82rem;color:var(--text-muted);margin-top:0;">Computed purely from historical runs, strike rate, wickets, and economy (no fabricated auction prices).</p>
+            <div id="aucValTbl"></div>
+          </div>`;
 
         if (!d.kmeans.error) {
           const el = d.kmeans.elbow;
@@ -779,10 +812,14 @@ async function loadPage() {
           const fi = [...dt.feature_importance].reverse();
           Plotly.newPlot("dtFeat", [{ x: fi.map((r) => r.importance), y: fi.map((r) => r.feature), type: "bar", orientation: "h", marker: { color: "#38bdf8" } }], plotlyLayout("", "Importance", "Feature"), { responsive: true });
         }
+        if (!dt.error && dt.confusion_matrix) {
+          Plotly.newPlot("dtCM", [{ z: dt.confusion_matrix, x: ["Pred: Other", "Pred: Team1"], y: ["Actual: Other", "Actual: Team1"], type: "heatmap", colorscale: "Blues" }], plotlyLayout("", "Predicted", "Actual"), { responsive: true });
+        }
         if (d.correlation && d.correlation.cols.length) {
           Plotly.newPlot("dmCorr", [{ z: d.correlation.z, x: d.correlation.cols, y: d.correlation.cols, type: "heatmap", colorscale: "RdBu", zmid: 0 }], plotlyLayout(""), { responsive: true });
         }
         renderSortableTable("apTbl", d.apriori.rules || [], "apriori");
+        renderSortableTable("aucValTbl", d.player_valuation || [], null, 10);
         refreshIcons();
       };
 
