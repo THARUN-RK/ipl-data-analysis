@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ipl_user
+      POSTGRES_PASSWORD: ipl_password
+      POSTGRES_DB: ipl_saas
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg2://ipl_user:ipl_password@postgres:5432/ipl_saas
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: change-this-in-production-to-a-strong-random-secret
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  pg_data:

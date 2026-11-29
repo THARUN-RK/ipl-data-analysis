@@ -23,3 +23,10 @@ outputs/*.json
 Thumbs.db
 .vscode/
 .idea/
+
+# SaaS Backend & Frontend Build Artifacts
+backend/*.db
+backend/.env
+frontend/node_modules/
+frontend/dist/
+.pytest_cache/
