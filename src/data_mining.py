@@ -91,13 +91,18 @@ def compute_batting_stats(wrangled_df: pd.DataFrame) -> pd.DataFrame:
         .rename(columns={"player_dismissed": "batter", "size": "dismissals"})
     )
 
-    # Highest single-innings score per batter
-    innings_scores = (
+    # Highest single-innings score, 50s, and 100s per batter
+    inn_totals = (
         reg.groupby(["batter", "match_id", "inning"], as_index=False)["batsman_runs"]
         .sum()
-        .groupby("batter", as_index=False)["batsman_runs"]
-        .max()
-        .rename(columns={"batsman_runs": "highest_score"})
+    )
+    innings_scores = (
+        inn_totals.groupby("batter", as_index=False)
+        .agg(
+            highest_score=("batsman_runs", "max"),
+            fifties=("batsman_runs", lambda s: int(((s >= 50) & (s < 100)).sum())),
+            hundreds=("batsman_runs", lambda s: int((s >= 100).sum())),
+        )
     )
 
     stats = batter_agg.merge(dismissals_df, on="batter", how="left").merge(
@@ -105,6 +110,8 @@ def compute_batting_stats(wrangled_df: pd.DataFrame) -> pd.DataFrame:
     )
     stats["dismissals"] = stats["dismissals"].fillna(0).astype(int)
     stats["highest_score"] = stats["highest_score"].fillna(0).astype(int)
+    stats["fifties"] = stats["fifties"].fillna(0).astype(int)
+    stats["hundreds"] = stats["hundreds"].fillna(0).astype(int)
     stats["not_outs"] = (stats["innings"] - stats["dismissals"]).clip(lower=0)
 
     stats["average"] = np.where(
@@ -192,6 +199,11 @@ def compute_bowling_stats(wrangled_df: pd.DataFrame) -> pd.DataFrame:
     )
 
     bowler_agg["overs"] = np.round(bowler_agg["legal_balls"] / 6.0, 1)
+    bowler_agg["dot_ball_pct"] = np.where(
+        bowler_agg["legal_balls"] > 0,
+        np.round((bowler_agg["dots"] / bowler_agg["legal_balls"]) * 100.0, 2),
+        0.0,
+    )
     bowler_agg["economy"] = np.where(
         bowler_agg["legal_balls"] > 0,
         np.round(bowler_agg["runs_conceded"] / (bowler_agg["legal_balls"] / 6.0), 2),
@@ -387,33 +399,48 @@ def compute_match_stats(
         .sort_values("total_match_runs", ascending=False)
     )
 
-    # First-innings totals per match for venue average 1st-innings score
+    # First-innings and second-innings totals per match for venue stats
     first_inn = (
         reg[reg["inning"] == 1]
         .groupby(["match_id", "venue"], as_index=False)["total_runs"]
         .sum()
         .rename(columns={"total_runs": "first_innings_runs"})
     )
+    second_inn = (
+        reg[reg["inning"] == 2]
+        .groupby(["match_id", "venue"], as_index=False)["total_runs"]
+        .sum()
+        .rename(columns={"total_runs": "second_innings_runs"})
+    )
 
-    venue_matches = matches_df[~matches_df["is_no_result"]].merge(
-        first_inn[["match_id", "first_innings_runs"]], on="match_id", how="left"
+    venue_matches = (
+        matches_df[~matches_df["is_no_result"]]
+        .merge(first_inn[["match_id", "first_innings_runs"]], on="match_id", how="left")
+        .merge(second_inn[["match_id", "second_innings_runs"]], on="match_id", how="left")
     )
     venue_matches["chased_won"] = (
         ((venue_matches["toss_decision"] == "field") & venue_matches["toss_winner_won_match"])
         | ((venue_matches["toss_decision"] == "bat") & (~venue_matches["toss_winner_won_match"]))
     )
+    venue_matches["highest_inn_score"] = venue_matches[
+        ["first_innings_runs", "second_innings_runs"]
+    ].max(axis=1)
 
     venue_stats = (
         venue_matches.groupby("venue", as_index=False)
         .agg(
             matches=("match_id", "count"),
             avg_first_innings=("first_innings_runs", "mean"),
+            avg_second_innings=("second_innings_runs", "mean"),
+            highest_score=("highest_inn_score", "max"),
             chase_win_pct=("chased_won", lambda s: float(s.mean() * 100.0)),
         )
         .sort_values("matches", ascending=False)
         .reset_index(drop=True)
     )
     venue_stats["avg_first_innings"] = venue_stats["avg_first_innings"].round(1)
+    venue_stats["avg_second_innings"] = venue_stats["avg_second_innings"].round(1)
+    venue_stats["highest_score"] = venue_stats["highest_score"].fillna(0).astype(int)
     venue_stats["chase_win_pct"] = venue_stats["chase_win_pct"].round(1)
 
     season_summary = (
@@ -722,4 +749,74 @@ def run_apriori_association_rules(
         "top_rules": top_rules,
         "transactions_count": len(basket),
         "error": None,
+    }
+
+
+def compute_extra_analytics(
+    matches_df: pd.DataFrame,
+    wrangled_df: pd.DataFrame,
+) -> Dict[str, Any]:
+    """Compute Orange/Purple Caps, runs-by-over, wicket types, correlations, and team-season matrix."""
+    reg = wrangled_df[wrangled_df["is_super_over"] == 0]
+
+    orange_cap = (
+        reg.groupby(["season_year", "batter"], as_index=False)["batsman_runs"]
+        .sum()
+        .sort_values(["season_year", "batsman_runs"], ascending=[False, False])
+        .drop_duplicates("season_year")
+        .rename(columns={"batsman_runs": "runs"})
+        .sort_values("season_year", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    purple_cap = (
+        reg.groupby(["season_year", "bowler"], as_index=False)["is_bowler_wicket"]
+        .sum()
+        .sort_values(["season_year", "is_bowler_wicket"], ascending=[False, False])
+        .drop_duplicates("season_year")
+        .rename(columns={"is_bowler_wicket": "wickets"})
+        .sort_values("season_year", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    runs_by_over = (
+        reg.groupby("over", as_index=False)
+        .agg(total_runs=("total_runs", "sum"), avg_runs=("total_runs", "mean"), wickets=("is_wicket", "sum"))
+        .sort_values("over")
+    )
+    runs_by_over["over_num"] = runs_by_over["over"] + (1 if runs_by_over["over"].min() == 0 else 0)
+    runs_by_over["avg_runs"] = (runs_by_over["avg_runs"] * 6.0).round(2)
+
+    wicket_dist = (
+        reg[(reg["is_wicket"] == 1) & (reg["dismissal_kind"] != "none")]
+        ["dismissal_kind"]
+        .value_counts()
+        .rename_axis("dismissal_kind")
+        .reset_index(name="count")
+    )
+
+    bat_stats = compute_batting_stats(wrangled_df)
+    corr_cols = ["runs", "average", "strike_rate", "fours", "sixes", "boundary_pct"]
+    bat_qual = bat_stats[bat_stats["balls"] >= 300][corr_cols].dropna()
+    corr_df = bat_qual.corr().round(3) if not bat_qual.empty else pd.DataFrame()
+
+    # Team x Season win %
+    decided = matches_df[~matches_df["is_no_result"]]
+    t1 = decided[["season_year", "team1", "winner"]].rename(columns={"team1": "team"})
+    t2 = decided[["season_year", "team2", "winner"]].rename(columns={"team2": "team"})
+    app_df = pd.concat([t1, t2], ignore_index=True)
+    app_df["won"] = (app_df["team"] == app_df["winner"]).astype(int)
+    team_season = (
+        app_df.groupby(["team", "season_year"], as_index=False)["won"]
+        .mean()
+        .assign(win_pct=lambda d: (d["won"] * 100.0).round(1))
+    )
+
+    return {
+        "orange_cap": orange_cap,
+        "purple_cap": purple_cap,
+        "runs_by_over": runs_by_over,
+        "wicket_distribution": wicket_dist,
+        "batting_corr": corr_df,
+        "team_season": team_season,
     }

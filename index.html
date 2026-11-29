@@ -1,94 +1,127 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IPL Cricket Data Mining & Analytics</title>
+  <title>IPL Cricket Data Mining &amp; Analytics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="web/static/styles.css" />
   <script>window.IPL_STATIC_MODE = true;</script>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="appShell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <div class="brand-title">🏏 IPL Analytics</div>
-        <div class="brand-sub">Data Wrangling &amp; Mining</div>
+        <div>
+          <div class="brand-title"><i data-lucide="trophy"></i> IPL Analytics</div>
+          <div class="brand-sub">Data Mining &amp; Wrangling</div>
+        </div>
       </div>
 
-      <button class="theme-toggle" id="themeToggle" type="button" title="Switch Light / Dark Mode">
-        🌙 Dark Mode
+      <button class="theme-toggle" id="themeToggle" type="button" title="Toggle Dark / Light Theme">
+        <i data-lucide="sun"></i> Light Mode
       </button>
 
       <nav class="nav-list" id="navList">
-        <button class="nav-btn active" data-page="overview">🏠 Overview</button>
-        <button class="nav-btn" data-page="player">🔎 Player Performance</button>
-        <button class="nav-btn" data-page="batting">🏆 Batting</button>
-        <button class="nav-btn" data-page="bowling">🎯 Bowling</button>
-        <button class="nav-btn" data-page="teams">🛡️ Team Performance</button>
-        <button class="nav-btn" data-page="matches">📅 Match Analysis</button>
-        <button class="nav-btn" data-page="venues">🏟️ Venue Analysis</button>
-        <button class="nav-btn" data-page="mining">🧠 Data Mining</button>
-        <button class="nav-btn" data-page="quality">📋 Data Quality</button>
-        <button class="nav-btn" data-page="preview">📄 Dataset Preview</button>
+        <button class="nav-btn active" data-page="overview"><i data-lucide="layout-dashboard"></i> Overview</button>
+        <button class="nav-btn" data-page="player"><i data-lucide="user-check"></i> Player Performance</button>
+        <button class="nav-btn" data-page="compare"><i data-lucide="git-compare"></i> Player Comparison</button>
+        <button class="nav-btn" data-page="batting"><i data-lucide="award"></i> Batting Analytics</button>
+        <button class="nav-btn" data-page="bowling"><i data-lucide="target"></i> Bowling Analytics</button>
+        <button class="nav-btn" data-page="teams"><i data-lucide="shield"></i> Team Performance</button>
+        <button class="nav-btn" data-page="matches"><i data-lucide="calendar"></i> Match Analysis</button>
+        <button class="nav-btn" data-page="venues"><i data-lucide="map-pin"></i> Venue Analysis</button>
+        <button class="nav-btn" data-page="mining"><i data-lucide="cpu"></i> Data Mining</button>
+        <button class="nav-btn" data-page="quality"><i data-lucide="clipboard-check"></i> Data Quality</button>
+        <button class="nav-btn" data-page="preview"><i data-lucide="table"></i> Dataset Preview</button>
       </nav>
 
       <div class="filters-panel">
-        <h3>Global Filters</h3>
+        <div class="filters-header">
+          <h3>Global Filters</h3>
+          <span class="badge-count" id="activeFilterCount">0</span>
+        </div>
 
-        <label class="filter-label" title="Filter matches from this IPL season onwards.">
+        <label class="filter-label">
           Season From: <strong id="lblSeasonMin">-</strong>
           <input type="range" id="filterSeasonMin" />
         </label>
 
-        <label class="filter-label" title="Filter matches up to this IPL season.">
+        <label class="filter-label">
           Season To: <strong id="lblSeasonMax">-</strong>
           <input type="range" id="filterSeasonMax" />
         </label>
 
-        <label class="filter-label" title="Hold Ctrl/Cmd to select multiple franchises.">
+        <label class="filter-label">
           Teams (Multi-select)
           <select id="filterTeams" multiple size="4"></select>
         </label>
 
-        <label class="filter-label" title="Hold Ctrl/Cmd to select multiple stadiums.">
+        <label class="filter-label">
           Venues (Multi-select)
           <select id="filterVenues" multiple size="3"></select>
         </label>
 
         <details class="thresholds-box">
           <summary>⚙️ Metric Thresholds</summary>
-          <label class="filter-label" title="Minimum career runs for Batting Average.">
-            Min Runs: <strong id="lblMinRuns">500</strong>
+          <label class="filter-label">
+            Min Runs (Avg): <strong id="lblMinRuns">500</strong>
             <input type="range" id="filterMinRuns" min="50" max="2000" step="50" value="500" />
           </label>
-          <label class="filter-label" title="Minimum legal balls for Strike Rate & K-Means.">
-            Min Balls: <strong id="lblMinBalls">300</strong>
+          <label class="filter-label">
+            Min Balls (SR): <strong id="lblMinBalls">300</strong>
             <input type="range" id="filterMinBalls" min="50" max="1500" step="50" value="300" />
           </label>
-          <label class="filter-label" title="Minimum overs bowled for Economy.">
-            Min Overs: <strong id="lblMinOvers">30</strong>
+          <label class="filter-label">
+            Min Overs (Econ): <strong id="lblMinOvers">30</strong>
             <input type="range" id="filterMinOvers" min="5" max="150" step="5" value="30" />
           </label>
         </details>
 
         <div class="filter-actions">
           <button class="btn-primary" id="btnApplyFilters" type="button">Apply Filters</button>
-          <button class="btn-secondary" id="btnResetFilters" type="button">🔄 Reset</button>
+          <button class="btn-secondary" id="btnResetFilters" type="button">Reset</button>
         </div>
       </div>
     </aside>
 
-    <main class="main-content">
-      <div id="loadingBanner" class="banner info hidden">Loading IPL analytics...</div>
-      <div id="errorBanner" class="banner error hidden"></div>
-      <div id="pageRoot"></div>
-    </main>
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnSidebarToggle" type="button" title="Toggle Sidebar"><i data-lucide="panel-left"></i></button>
+          <div class="breadcrumb" id="breadcrumb">IPL Analytics / <strong>Overview</strong></div>
+        </div>
+        <div class="search-wrap">
+          <input class="search-input" id="globalSearch" type="text" placeholder="Search player, team, or venue..." autocomplete="off" />
+          <div class="search-results hidden" id="globalSearchResults"></div>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <div id="loadingBanner" class="hidden">
+          <div class="skeleton"></div>
+        </div>
+        <div id="errorBanner" class="banner error hidden"></div>
+        <div id="pageRoot"></div>
+      </main>
+    </div>
   </div>
 
+  <div class="modal-backdrop hidden" id="chartModal">
+    <div class="modal-card">
+      <div class="card-head">
+        <h3 id="modalTitle">Chart Preview</h3>
+        <button class="btn-secondary" id="btnCloseModal" type="button">Close</button>
+      </div>
+      <div id="modalChartArea" style="height:72vh;"></div>
+    </div>
+  </div>
+
+  <button class="back-to-top hidden" id="backToTop" type="button">↑ Top</button>
   <script src="web/static/app.js"></script>
 </body>
 </html>

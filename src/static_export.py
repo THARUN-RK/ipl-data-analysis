@@ -25,6 +25,7 @@ from src.data_cleaning import run_cleaning_pipeline
 from src.data_mining import (
     compute_batting_stats,
     compute_bowling_stats,
+    compute_extra_analytics,
     compute_home_away_stats,
     compute_match_stats,
     compute_season_winners,
@@ -95,6 +96,7 @@ def export_all_static_json() -> Path:
     m_stats = compute_match_stats(matches_df, wrangled_df)
     team_df = compute_team_stats(matches_df)
     toss_res = compute_toss_analysis(matches_df)
+    extra = compute_extra_analytics(matches_df, wrangled_df)
     n_matches = int(matches_df["match_id"].nunique())
     total_runs = int(reg["total_runs"].sum())
 
@@ -109,17 +111,23 @@ def export_all_static_json() -> Path:
                 "seasons": int(matches_df["season_year"].nunique()),
                 "season_range": f"{int(matches_df['season_year'].min())}–{int(matches_df['season_year'].max())}",
                 "teams": len(teams),
+                "total_players": len(players),
                 "total_runs": total_runs,
+                "total_wickets": int(reg["is_bowler_wicket"].sum()),
                 "avg_runs_per_match": round(total_runs / max(n_matches, 1), 1),
                 "sixes": int(reg["is_six"].sum()),
                 "fours": int(reg["is_four"].sum()),
                 "top_scorer": str(bat_stats.iloc[0]["batter"]) if not bat_stats.empty else "N/A",
                 "top_runs": int(bat_stats.iloc[0]["runs"]) if not bat_stats.empty else 0,
+                "top_bowler": str(bowl_stats.iloc[0]["bowler"]) if not bowl_stats.empty else "N/A",
+                "top_wickets": int(bowl_stats.iloc[0]["wickets"]) if not bowl_stats.empty else 0,
             },
             "season_summary": _df_to_records(m_stats["season_summary"]),
             "toss_decisions": _df_to_records(toss_res["decision_counts"]),
             "overall_toss_win_pct": toss_res["overall_toss_win_pct"],
             "team_wins": _df_to_records(team_df.head(10)),
+            "top_batsmen_mini": _df_to_records(bat_stats.head(5)),
+            "top_bowlers_mini": _df_to_records(bowl_stats.head(5)),
         },
     )
 
@@ -162,7 +170,17 @@ def export_all_static_json() -> Path:
     _write_json("players.json", {"profiles": player_profiles, "batting_all": bat_map})
 
     bat_tables = get_top_batting_tables(wrangled_df)
-    _write_json("batting.json", {"empty": False, **{k: _df_to_records(v) for k, v in bat_tables.items()}})
+    most_hundreds = bat_stats.sort_values(["hundreds", "fifties", "runs"], ascending=False).head(10)
+    _write_json(
+        "batting.json",
+        {
+            "empty": False,
+            **{k: _df_to_records(v) for k, v in bat_tables.items()},
+            "most_hundreds": _df_to_records(most_hundreds),
+            "orange_cap": _df_to_records(extra["orange_cap"]),
+            "runs_by_over": _df_to_records(extra["runs_by_over"]),
+        },
+    )
 
     bowl_tables = get_top_bowling_tables(wrangled_df)
     phase_df = reg.groupby("match_phase", as_index=False).agg(
@@ -173,7 +191,13 @@ def export_all_static_json() -> Path:
     phase_df = phase_df.sort_values("match_phase")
     _write_json(
         "bowling.json",
-        {"empty": False, **{k: _df_to_records(v) for k, v in bowl_tables.items()}, "phase_economy": _df_to_records(phase_df)},
+        {
+            "empty": False,
+            **{k: _df_to_records(v) for k, v in bowl_tables.items()},
+            "phase_economy": _df_to_records(phase_df),
+            "purple_cap": _df_to_records(extra["purple_cap"]),
+            "wicket_distribution": _df_to_records(extra["wicket_distribution"]),
+        },
     )
 
     _write_json(
@@ -184,12 +208,14 @@ def export_all_static_json() -> Path:
             "champions": _df_to_records(compute_season_winners(matches_df)),
             "toss": {"decisions": _df_to_records(toss_res["decision_counts"]), "overall_win_pct": toss_res["overall_toss_win_pct"]},
             "home_away": _df_to_records(compute_home_away_stats(matches_df)),
+            "team_season": _df_to_records(extra["team_season"]),
         },
     )
 
     decided = matches_df[~matches_df["is_no_result"]]
     runs_margins = decided[decided["result"] == "runs"]["result_margin"].dropna().tolist() if "result_margin" in decided.columns else []
     wkts_margins = decided[decided["result"] == "wickets"]["result_margin"].dropna().tolist() if "result_margin" in decided.columns else []
+    hist_cols = [c for c in ["match_id", "date", "season_year", "team1", "team2", "venue", "toss_winner", "toss_decision", "winner", "result", "result_margin"] if c in matches_df.columns]
     _write_json(
         "matches.json",
         {
@@ -200,12 +226,14 @@ def export_all_static_json() -> Path:
             "season_winners": _df_to_records(m_stats["season_winners"]),
             "runs_margins": runs_margins,
             "wkts_margins": wkts_margins,
+            "match_history": _df_to_records(matches_df[hist_cols].sort_values(["season_year", "match_id"], ascending=[False, False]).head(200)),
         },
     )
 
     km = run_kmeans_player_clustering(wrangled_df, min_balls=DEFAULT_MIN_BALLS_CLUSTERING, n_clusters=4)
     dt = run_decision_tree_match_prediction(matches_df, max_depth=5)
     ap = run_apriori_association_rules(wrangled_df, min_support=APRIORI_MIN_SUPPORT, min_confidence=APRIORI_MIN_CONFIDENCE)
+    corr_df = extra["batting_corr"]
     _write_json(
         "mining.json",
         {
@@ -227,12 +255,22 @@ def export_all_static_json() -> Path:
                 "rules": _df_to_records(ap.get("rules", pd.DataFrame())),
                 "transactions_count": ap.get("transactions_count", 0),
             },
+            "correlation": {"cols": list(corr_df.columns), "z": corr_df.values.tolist()} if not corr_df.empty else {"cols": [], "z": []},
         },
     )
 
+    m_comp = round(float((1.0 - matches_df.isna().mean().mean()) * 100.0), 2)
+    w_comp = round(float((1.0 - wrangled_df.isna().mean().mean()) * 100.0), 2)
+    dtypes_m = [{"column": str(c), "dtype": str(t)} for c, t in matches_df.dtypes.items()]
     _write_json(
         "quality.json",
-        {"quality_report": quality_report, "sanity_checks": compute_sanity_checks(matches_df, wrangled_df)},
+        {
+            "quality_report": quality_report,
+            "sanity_checks": compute_sanity_checks(matches_df, wrangled_df),
+            "completeness_matches": m_comp,
+            "completeness_wrangled": w_comp,
+            "dtypes_matches": dtypes_m,
+        },
     )
 
     m_desc = matches_df.describe().T.reset_index().rename(columns={"index": "column"}).round(2)

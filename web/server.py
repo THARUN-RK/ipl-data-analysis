@@ -32,6 +32,7 @@ from src.data_cleaning import DatasetValidationError, run_cleaning_pipeline
 from src.data_mining import (
     compute_batting_stats,
     compute_bowling_stats,
+    compute_extra_analytics,
     compute_home_away_stats,
     compute_match_stats,
     compute_season_winners,
@@ -180,11 +181,16 @@ def api_overview() -> Response:
 
     reg = wrangled_f[wrangled_f["is_super_over"] == 0]
     bat_stats = compute_batting_stats(wrangled_f)
+    bowl_stats = compute_bowling_stats(wrangled_f)
     top_scorer = str(bat_stats.iloc[0]["batter"]) if not bat_stats.empty else "N/A"
     top_runs = int(bat_stats.iloc[0]["runs"]) if not bat_stats.empty else 0
+    top_bowler = str(bowl_stats.iloc[0]["bowler"]) if not bowl_stats.empty else "N/A"
+    top_wickets = int(bowl_stats.iloc[0]["wickets"]) if not bowl_stats.empty else 0
+    total_players = len(set(bat_stats["batter"].tolist()) | set(bowl_stats["bowler"].tolist()))
 
     teams_count = int(pd.unique(pd.concat([matches_f["team1"], matches_f["team2"]])).size)
     total_runs = int(reg["total_runs"].sum())
+    total_wickets = int(reg["is_bowler_wicket"].sum())
     total_sixes = int(reg["is_six"].sum())
     total_fours = int(reg["is_four"].sum())
     n_matches = int(matches_f["match_id"].nunique())
@@ -203,17 +209,23 @@ def api_overview() -> Response:
                 "seasons": int(matches_f["season_year"].nunique()),
                 "season_range": f"{int(matches_f['season_year'].min())}–{int(matches_f['season_year'].max())}",
                 "teams": teams_count,
+                "total_players": total_players,
                 "total_runs": total_runs,
+                "total_wickets": total_wickets,
                 "avg_runs_per_match": round(total_runs / max(n_matches, 1), 1),
                 "sixes": total_sixes,
                 "fours": total_fours,
                 "top_scorer": top_scorer,
                 "top_runs": top_runs,
+                "top_bowler": top_bowler,
+                "top_wickets": top_wickets,
             },
             "season_summary": _df_to_records(m_stats["season_summary"]),
             "toss_decisions": _df_to_records(toss_res["decision_counts"]),
             "overall_toss_win_pct": toss_res["overall_toss_win_pct"],
             "team_wins": _df_to_records(team_df.head(10)),
+            "top_batsmen_mini": _df_to_records(bat_stats.head(5)),
+            "top_bowlers_mini": _df_to_records(bowl_stats.head(5)),
         }
     )
 
@@ -318,7 +330,18 @@ def api_batting() -> Response:
     min_runs = request.args.get("min_runs", default=DEFAULT_MIN_RUNS_BATTING, type=int)
     min_balls = request.args.get("min_balls", default=DEFAULT_MIN_BALLS_BATTING, type=int)
     tables = get_top_batting_tables(wrangled_f, min_runs=min_runs, min_balls=min_balls, top_n=10)
-    return jsonify({"empty": False, **{k: _df_to_records(v) for k, v in tables.items()}})
+    extra = compute_extra_analytics(matches_df, wrangled_f)
+    bat_stats = compute_batting_stats(wrangled_f)
+    most_hundreds = bat_stats.sort_values(["hundreds", "fifties", "runs"], ascending=False).head(10)
+    return jsonify(
+        {
+            "empty": False,
+            **{k: _df_to_records(v) for k, v in tables.items()},
+            "most_hundreds": _df_to_records(most_hundreds),
+            "orange_cap": _df_to_records(extra["orange_cap"]),
+            "runs_by_over": _df_to_records(extra["runs_by_over"]),
+        }
+    )
 
 
 @app.route("/api/bowling")
@@ -332,6 +355,7 @@ def api_bowling() -> Response:
         return jsonify({"empty": True})
     min_overs = request.args.get("min_overs", default=DEFAULT_MIN_OVERS_BOWLING, type=int)
     tables = get_top_bowling_tables(wrangled_f, min_overs=min_overs, top_n=10)
+    extra = compute_extra_analytics(matches_df, wrangled_f)
 
     reg = wrangled_f[wrangled_f["is_super_over"] == 0]
     phase_df = (
@@ -348,6 +372,8 @@ def api_bowling() -> Response:
             "empty": False,
             **{k: _df_to_records(v) for k, v in tables.items()},
             "phase_economy": _df_to_records(phase_df),
+            "purple_cap": _df_to_records(extra["purple_cap"]),
+            "wicket_distribution": _df_to_records(extra["wicket_distribution"]),
         }
     )
 
@@ -358,10 +384,11 @@ def api_teams() -> Response:
     matches_df, wrangled_df, _, err = _ensure_data()
     if err:
         return jsonify({"error": err}), 400
-    matches_f, _ = _apply_filters(matches_df, wrangled_df)
+    matches_f, wrangled_f = _apply_filters(matches_df, wrangled_df)
     if matches_f.empty:
         return jsonify({"empty": True})
 
+    extra = compute_extra_analytics(matches_f, wrangled_f)
     return jsonify(
         {
             "empty": False,
@@ -372,6 +399,7 @@ def api_teams() -> Response:
                 "overall_win_pct": compute_toss_analysis(matches_f)["overall_toss_win_pct"],
             },
             "home_away": _df_to_records(compute_home_away_stats(matches_f)),
+            "team_season": _df_to_records(extra["team_season"]),
         }
     )
 
@@ -391,6 +419,7 @@ def api_matches() -> Response:
     runs_margins = decided[decided["result"] == "runs"]["result_margin"].dropna().tolist() if "result_margin" in decided.columns else []
     wkts_margins = decided[decided["result"] == "wickets"]["result_margin"].dropna().tolist() if "result_margin" in decided.columns else []
 
+    hist_cols = [c for c in ["match_id", "date", "season_year", "team1", "team2", "venue", "toss_winner", "toss_decision", "winner", "result", "result_margin"] if c in matches_f.columns]
     return jsonify(
         {
             "empty": False,
@@ -400,6 +429,7 @@ def api_matches() -> Response:
             "season_winners": _df_to_records(m_stats["season_winners"]),
             "runs_margins": runs_margins,
             "wkts_margins": wkts_margins,
+            "match_history": _df_to_records(matches_f[hist_cols].sort_values(["season_year", "match_id"], ascending=[False, False]).head(200)),
         }
     )
 
@@ -423,6 +453,7 @@ def api_mining() -> Response:
     km = run_kmeans_player_clustering(wrangled_f, min_balls=min_balls, n_clusters=k_val)
     dt = run_decision_tree_match_prediction(matches_f, max_depth=max_depth)
     ap = run_apriori_association_rules(wrangled_f, min_support=min_sup, min_confidence=min_conf)
+    corr_df = compute_extra_analytics(matches_f, wrangled_f)["batting_corr"]
 
     return jsonify(
         {
@@ -444,20 +475,30 @@ def api_mining() -> Response:
                 "rules": _df_to_records(ap.get("rules", pd.DataFrame())),
                 "transactions_count": ap.get("transactions_count", 0),
             },
+            "correlation": {
+                "cols": list(corr_df.columns),
+                "z": corr_df.values.tolist(),
+            } if not corr_df.empty else {"cols": [], "z": []},
         }
     )
 
 
 @app.route("/api/quality")
 def api_quality() -> Response:
-    """Return data wrangling before/after audit and official sanity checks."""
+    """Return data wrangling before/after audit, dtypes, completeness, and sanity checks."""
     matches_df, wrangled_df, quality_report, err = _ensure_data()
     if err:
         return jsonify({"error": err}), 400
+    m_comp = round(float((1.0 - matches_df.isna().mean().mean()) * 100.0), 2)
+    w_comp = round(float((1.0 - wrangled_df.isna().mean().mean()) * 100.0), 2)
+    dtypes_m = [{"column": str(c), "dtype": str(t)} for c, t in matches_df.dtypes.items()]
     return jsonify(
         {
             "quality_report": quality_report,
             "sanity_checks": compute_sanity_checks(matches_df, wrangled_df),
+            "completeness_matches": m_comp,
+            "completeness_wrangled": w_comp,
+            "dtypes_matches": dtypes_m,
         }
     )
 
