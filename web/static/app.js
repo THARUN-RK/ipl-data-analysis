@@ -26,6 +26,21 @@ const PAGE_LABELS = {
 const $ = (id) => document.getElementById(id);
 const _STATIC_CACHE = {};
 
+function playerAvatarHtml(name, size = 56) {
+  const safeName = String(name || "Player");
+  const initials = safeName.split(" ").map((w) => w[0] || "").join("").slice(0, 2).toUpperCase() || "PL";
+  const imgUrl = state.meta?.player_images?.[safeName] || "";
+  const badgeStyle = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.34)}px;`;
+  if (!imgUrl) {
+    return `<div class="avatar-badge" style="${badgeStyle}">${initials}</div>`;
+  }
+  return `
+    <img class="avatar-img" src="${imgUrl}" alt="${safeName}" style="width:${size}px;height:${size}px;"
+         onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" />
+    <div class="avatar-badge" style="${badgeStyle}display:none;">${initials}</div>
+  `;
+}
+
 function refreshIcons() {
   if (window.lucide) window.lucide.createIcons();
 }
@@ -414,10 +429,9 @@ async function loadPage() {
         state.selectedPlayer = name;
         const pd = await apiGet(`/api/player?${buildQuery({ name })}`);
         const p = pd.profile;
-        const initials = p.name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
         $("playerProfileCard").innerHTML = `
           <div class="player-profile-card">
-            <div class="avatar-badge">${initials}</div>
+            ${playerAvatarHtml(p.name, 68)}
             <div>
               <h2 style="margin:0;">${p.name}</h2>
               <div style="color:var(--text-muted);font-size:0.86rem;">Highest Score: <strong>${p.highest_score}</strong> &bull; Overs Bowled: <strong>${p.overs}</strong></div>
@@ -471,7 +485,11 @@ async function loadPage() {
           apiGet(`/api/player?${buildQuery({ name: b })}`),
         ]);
         const A = pa.profile, B = pb.profile;
-        $("cmpCards").innerHTML = renderKPIs([
+        $("cmpCards").innerHTML = `
+          <div class="leader-strip">
+            <div class="leader-card">${playerAvatarHtml(A.name, 56)}<div><div style="font-weight:700;">${A.name}</div><div style="font-size:0.8rem;color:var(--text-muted);">${A.runs.toLocaleString()} runs &bull; ${A.wickets} wkts</div></div></div>
+            <div class="leader-card">${playerAvatarHtml(B.name, 56)}<div><div style="font-weight:700;">${B.name}</div><div style="font-size:0.8rem;color:var(--text-muted);">${B.runs.toLocaleString()} runs &bull; ${B.wickets} wkts</div></div></div>
+          </div>` + renderKPIs([
           { icon: "flame", label: "Runs", value: `${A.runs} vs ${B.runs}`, caption: `${A.name} vs ${B.name}` },
           { icon: "trending-up", label: "Average", value: `${A.average ?? "-"} vs ${B.average ?? "-"}`, caption: `SR: ${A.strike_rate} vs ${B.strike_rate}` },
           { icon: "zap", label: "Sixes", value: `${A.sixes} vs ${B.sixes}`, caption: `4s: ${A.fours} vs ${B.fours}` },
@@ -499,9 +517,19 @@ async function loadPage() {
     else if (state.page === "batting") {
       const d = await apiGet(`/api/batting?${buildQuery()}`);
       if (d.empty) { root.innerHTML = renderHeader("Batting Analytics", "No data."); return; }
+      const top3Bat = (d.top_scorers || []).slice(0, 3);
       root.innerHTML =
         renderHeader("Batting Analytics", "Orange Cap history, runs by over, centuries/half-centuries, and cricket-rule batting leaderboards.") +
-        `<div class="tabs" id="batTabs">
+        `<div class="leader-strip">${top3Bat.map((row, idx) => `
+          <div class="leader-card">
+            ${playerAvatarHtml(row?.batter, 52)}
+            <div>
+              <div style="font-size:0.72rem;color:var(--gold);font-weight:700;">#${idx + 1} BATTER</div>
+              <div style="font-weight:700;">${row?.batter ?? "-"}</div>
+              <div style="font-size:0.8rem;color:var(--text-muted);">${(row?.runs ?? 0).toLocaleString()} runs &bull; SR ${row?.strike_rate ?? 0}</div>
+            </div>
+          </div>`).join("")}</div>
+        <div class="tabs" id="batTabs">
           <button class="tab-btn active" data-k="top_scorers">Top Runs</button>
           <button class="tab-btn" data-k="highest_scores">Highest Scores</button>
           <button class="tab-btn" data-k="best_averages">Best Averages</button>
@@ -517,18 +545,18 @@ async function loadPage() {
         </div>
         <div class="card"><div id="batTable"></div></div>`;
 
-      const rbo = d.runs_by_over || [];
+      const rbo = Array.isArray(d.runs_by_over) ? d.runs_by_over.filter(Boolean) : [];
       Plotly.newPlot("batOverChart", [
-        { x: rbo.map((r) => r.over_num), y: r.avg_runs, name: "Avg Runs/Over", type: "scatter", mode: "lines+markers", line: { color: "#facc15", width: 3 } },
+        { x: rbo.map((overRow) => overRow?.over_num ?? 0), y: rbo.map((overRow) => overRow?.avg_runs ?? 0), name: "Avg Runs/Over", type: "scatter", mode: "lines+markers", line: { color: "#facc15", width: 3 } },
       ], plotlyLayout("", "Over", "Runs per Over"), { responsive: true });
 
       const showBatTab = (key) => {
-        const rows = d[key] || [];
+        const rows = Array.isArray(d[key]) ? d[key].filter(Boolean) : [];
         const metricMap = { top_scorers: "runs", highest_scores: "runs", best_averages: "average", highest_sr: "strike_rate", most_sixes: "sixes", most_fours: "fours", most_hundreds: "hundreds", orange_cap: "runs" };
-        const m = metricMap[key];
+        const m = metricMap[key] || "runs";
         const yCol = key === "orange_cap" ? "season_year" : "batter";
         const sorted = [...rows].reverse();
-        Plotly.newPlot("batChart", [{ x: sorted.map((r) => r[m]), y: sorted.map((r) => String(r[yCol])), type: "bar", orientation: "h", marker: { color: "#f97316" } }], plotlyLayout("", m.toUpperCase(), yCol), { responsive: true });
+        Plotly.newPlot("batChart", [{ x: sorted.map((row) => row?.[m] ?? 0), y: sorted.map((row) => String(row?.[yCol] ?? "-")), type: "bar", orientation: "h", marker: { color: "#f97316" } }], plotlyLayout("", m.toUpperCase(), yCol), { responsive: true });
         renderSortableTable("batTable", rows, "batting");
       };
       $("batTabs").onclick = (e) => {
@@ -543,9 +571,19 @@ async function loadPage() {
     else if (state.page === "bowling") {
       const d = await apiGet(`/api/bowling?${buildQuery()}`);
       if (d.empty) { root.innerHTML = renderHeader("Bowling Analytics", "No data."); return; }
+      const top3Bowl = (d.most_wickets || []).slice(0, 3);
       root.innerHTML =
         renderHeader("Bowling Analytics", "Purple Cap winners, dot-ball %, wicket dismissal distribution, and phase economy.") +
-        `<div class="tabs" id="bowlTabs">
+        `<div class="leader-strip">${top3Bowl.map((row, idx) => `
+          <div class="leader-card">
+            ${playerAvatarHtml(row?.bowler, 52)}
+            <div>
+              <div style="font-size:0.72rem;color:var(--secondary);font-weight:700;">#${idx + 1} BOWLER</div>
+              <div style="font-weight:700;">${row?.bowler ?? "-"}</div>
+              <div style="font-size:0.8rem;color:var(--text-muted);">${row?.wickets ?? 0} wkts &bull; Econ ${row?.economy ?? "-"}</div>
+            </div>
+          </div>`).join("")}</div>
+        <div class="tabs" id="bowlTabs">
           <button class="tab-btn active" data-k="most_wickets">Most Wickets</button>
           <button class="tab-btn" data-k="best_economy">Best Economy</button>
           <button class="tab-btn" data-k="best_figures">Best Figures</button>

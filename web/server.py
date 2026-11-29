@@ -26,6 +26,7 @@ from src.config import (
     DEFAULT_MIN_OVERS_BOWLING,
     DEFAULT_MIN_RUNS_BATTING,
     OUTPUTS_DIR,
+    PLAYER_IMAGES_PATH,
     TEAM_COLORS,
 )
 from src.data_cleaning import DatasetValidationError, run_cleaning_pipeline
@@ -149,6 +150,10 @@ def api_meta() -> Response:
     bat_stats = compute_batting_stats(wrangled_df)
     bowl_stats = compute_bowling_stats(wrangled_df)
     players = sorted(set(bat_stats["batter"].tolist()) | set(bowl_stats["bowler"].tolist()))
+    player_images: Dict[str, str] = {}
+    if PLAYER_IMAGES_PATH.exists():
+        img_df = pd.read_csv(PLAYER_IMAGES_PATH)
+        player_images = dict(zip(img_df["player_name"].astype(str), img_df["image_url"].astype(str)))
 
     return jsonify(
         {
@@ -158,6 +163,7 @@ def api_meta() -> Response:
             "teams": teams,
             "venues": venues,
             "players": players,
+            "player_images": player_images,
             "team_colors": TEAM_COLORS,
             "colorblind_palette": COLORBLIND_PALETTE,
             "defaults": {

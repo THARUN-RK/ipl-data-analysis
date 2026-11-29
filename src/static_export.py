@@ -19,6 +19,7 @@ from src.config import (
     DEFAULT_MIN_BALLS_CLUSTERING,
     DEFAULT_MIN_OVERS_BOWLING,
     DEFAULT_MIN_RUNS_BATTING,
+    PLAYER_IMAGES_PATH,
     TEAM_COLORS,
 )
 from src.data_cleaning import run_cleaning_pipeline
@@ -72,6 +73,10 @@ def export_all_static_json() -> Path:
     teams = sorted(pd.unique(pd.concat([matches_df["team1"], matches_df["team2"]])).tolist())
     venues = sorted(matches_df["venue"].dropna().unique().tolist())
     players = sorted(set(bat_stats["batter"].tolist()) | set(bowl_stats["bowler"].tolist()))
+    player_images: Dict[str, str] = {}
+    if PLAYER_IMAGES_PATH.exists():
+        img_df = pd.read_csv(PLAYER_IMAGES_PATH)
+        player_images = dict(zip(img_df["player_name"].astype(str), img_df["image_url"].astype(str)))
 
     _write_json(
         "meta.json",
@@ -83,6 +88,7 @@ def export_all_static_json() -> Path:
             "teams": teams,
             "venues": venues,
             "players": players,
+            "player_images": player_images,
             "team_colors": TEAM_COLORS,
             "colorblind_palette": COLORBLIND_PALETTE,
             "defaults": {

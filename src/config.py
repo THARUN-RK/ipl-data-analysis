@@ -18,6 +18,7 @@ NEW_MATCHES_RAW_PATH: Path = DATASET_DIR / "ipl_matches_data.csv"
 NEW_DELIVERIES_RAW_PATH: Path = DATASET_DIR / "ball_by_ball_data.csv"
 TEAMS_DATA_PATH: Path = DATASET_DIR / "teams_data.csv"
 PLAYERS_DATA_PATH: Path = DATASET_DIR / "players-data-updated.csv"
+PLAYER_IMAGES_PATH: Path = DATASET_DIR / "ipl_player_images.csv"
 
 CLEANED_MATCHES_PATH: Path = OUTPUTS_DIR / "cleaned_matches.csv"
 CLEANED_DELIVERIES_PATH: Path = OUTPUTS_DIR / "cleaned_deliveries.csv"

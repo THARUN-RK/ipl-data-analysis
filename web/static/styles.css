@@ -517,6 +517,33 @@ tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+}
+
+.avatar-img {
+  border-radius: 16px;
+  object-fit: cover;
+  border: 2px solid rgba(249, 115, 22, 0.5);
+  background: var(--surface-alt);
+  flex-shrink: 0;
+}
+
+.leader-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.leader-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.8rem 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  box-shadow: var(--shadow);
 }
 
 .banner {
