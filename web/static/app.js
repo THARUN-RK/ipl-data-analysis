@@ -314,8 +314,14 @@ async function apiGet(path) {
       }
       if (endpoint === "/api/player") {
         const pl = await _loadStaticJson("players");
-        const name = params.get("name") || "V Kohli";
-        return pl.profiles[name] || Object.values(pl.profiles)[0];
+        const rawName = (params.get("name") || "V Kohli").trim();
+        if (pl.profiles[rawName]) return pl.profiles[rawName];
+        const lower = rawName.toLowerCase();
+        const keys = Object.keys(pl.profiles);
+        const exactKey = keys.find((k) => k.toLowerCase() === lower);
+        if (exactKey) return pl.profiles[exactKey];
+        const partialKey = keys.find((k) => k.toLowerCase().includes(lower));
+        return partialKey ? pl.profiles[partialKey] : pl.profiles[keys[0]];
       }
       if (endpoint === "/api/h2h") {
         const mode = params.get("mode") || "batters";
@@ -426,8 +432,12 @@ async function loadPage() {
         </div>`;
 
       const loadProfile = async (name) => {
-        state.selectedPlayer = name;
-        const pd = await apiGet(`/api/player?${buildQuery({ name })}`);
+        const q = String(name || "").trim();
+        const matched = players.find((pl) => pl.toLowerCase() === q.toLowerCase()) || players.find((pl) => pl.toLowerCase().includes(q.toLowerCase())) || defPlayer;
+        state.selectedPlayer = matched;
+        $("inpPlayerSearch").value = matched;
+        const pd = await apiGet(`/api/player?${buildQuery({ name: matched })}`);
+        if (!pd || !pd.profile) return;
         const p = pd.profile;
         const roleTag = (p.runs >= 500 && p.wickets >= 25) ? "All-Rounder" : (p.wickets >= 30 ? "Specialist Bowler" : "Specialist Batter");
         const savedNote = localStorage.getItem(`ipl_scout_${p.name}`) || "";
@@ -462,7 +472,8 @@ async function loadPage() {
       };
 
       $("btnLoadPlayer").onclick = () => loadProfile($("inpPlayerSearch").value.trim() || defPlayer);
-      $("inpPlayerSearch").onchange = (e) => { if (players.includes(e.target.value)) loadProfile(e.target.value); };
+      $("inpPlayerSearch").onchange = (e) => loadProfile(e.target.value);
+      $("inpPlayerSearch").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); loadProfile(e.target.value); } };
       await loadProfile(defPlayer);
 
       const batD = await apiGet(`/api/batting?${buildQuery()}`);
