@@ -1,4 +1,3 @@
-import React from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, BarChart3, Lock, ShieldCheck, Trophy } from "lucide-react";
 

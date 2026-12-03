@@ -1,4 +1,3 @@
-import React from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Building2, LayoutDashboard, LogOut, Shield, Trophy, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext";

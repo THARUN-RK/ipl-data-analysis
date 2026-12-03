@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Plotly from "plotly.js-dist-min";
 import { Building2, Calendar, Database, Shield, Trophy, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
