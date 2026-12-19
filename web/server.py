@@ -46,6 +46,17 @@ from src.data_mining import (
     run_kmeans_player_clustering,
 )
 from src.data_wrangling import compute_sanity_checks, wrangle_ipl_data
+from src.intelligence_engine import (
+    compute_batter_vs_bowler,
+    compute_live_win_probability,
+    compute_player_context_splits,
+    forecast_player_performance,
+    generate_commentator_brief,
+    get_auction_player_pool,
+    optimize_playing_xi,
+    predict_match_outcome,
+    train_and_compare_match_models,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("ipl_web")
@@ -562,6 +573,100 @@ def api_export(dataset_type: str) -> Response:
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename=ipl_{dataset_type}.csv"},
     )
+
+
+@app.route("/api/intel/models")
+def api_intel_models() -> Response:
+    matches_df, _, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    bundle = _CACHE.get("model_bundle")
+    if bundle is None:
+        bundle = train_and_compare_match_models(matches_df)
+        _CACHE["model_bundle"] = bundle
+    return jsonify({k: v for k, v in bundle.items() if k != "best_pipeline"})
+
+
+@app.route("/api/intel/predict")
+def api_intel_predict() -> Response:
+    matches_df, _, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    t1 = request.args.get("team1", default="Mumbai Indians")
+    t2 = request.args.get("team2", default="Chennai Super Kings")
+    venue = request.args.get("venue", default="Wankhede Stadium")
+    tw = request.args.get("toss_winner", default=t1)
+    td = request.args.get("toss_decision", default="field")
+    bundle = _CACHE.get("model_bundle")
+    if bundle is None:
+        bundle = train_and_compare_match_models(matches_df)
+        _CACHE["model_bundle"] = bundle
+    return jsonify(predict_match_outcome(matches_df, t1, t2, venue, tw, td, bundle))
+
+
+@app.route("/api/intel/matchup")
+def api_intel_matchup() -> Response:
+    _, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    batter = request.args.get("batter", default="V Kohli")
+    bowler = request.args.get("bowler", default="JJ Bumrah")
+    return jsonify(compute_batter_vs_bowler(wrangled_df, batter, bowler))
+
+
+@app.route("/api/intel/player_splits")
+def api_intel_player_splits() -> Response:
+    _, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    name = request.args.get("name", default="V Kohli")
+    return jsonify(compute_player_context_splits(wrangled_df, name))
+
+
+@app.route("/api/intel/auction")
+def api_intel_auction() -> Response:
+    _, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    return jsonify(get_auction_player_pool(wrangled_df, top_n=80))
+
+
+@app.route("/api/intel/live")
+def api_intel_live() -> Response:
+    target = request.args.get("target", default=185, type=int)
+    score = request.args.get("score", default=110, type=int)
+    wickets = request.args.get("wickets", default=3, type=int)
+    balls = request.args.get("balls", default=78, type=int)
+    return jsonify(compute_live_win_probability(target, score, wickets, balls))
+
+
+@app.route("/api/intel/commentary")
+def api_intel_commentary() -> Response:
+    matches_df, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    batter = request.args.get("batter", default="V Kohli")
+    bowler = request.args.get("bowler", default="JJ Bumrah")
+    venue = request.args.get("venue", default="M. Chinnaswamy Stadium")
+    return jsonify(generate_commentator_brief(matches_df, wrangled_df, batter, bowler, venue))
+
+
+@app.route("/api/intel/xi")
+def api_intel_xi() -> Response:
+    _, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    team = request.args.get("team", default="")
+    return jsonify(optimize_playing_xi(wrangled_df, team or None))
+
+
+@app.route("/api/intel/forecast")
+def api_intel_forecast() -> Response:
+    _, wrangled_df, _, err = _ensure_data()
+    if err:
+        return jsonify({"error": err}), 400
+    player = request.args.get("player", default="V Kohli")
+    return jsonify(forecast_player_performance(wrangled_df, player))
 
 
 if __name__ == "__main__":

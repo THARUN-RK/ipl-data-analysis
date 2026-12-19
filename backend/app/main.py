@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import analytics, auth, franchises, players
+from app.api.v1 import analytics, auth, franchises, intelligence, players
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -37,3 +37,4 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(franchises.router, prefix="/api/v1")
 app.include_router(players.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
+app.include_router(intelligence.router, prefix="/api/v1")

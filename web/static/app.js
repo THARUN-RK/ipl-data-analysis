@@ -11,8 +11,14 @@ const state = {
 
 const PAGE_LABELS = {
   overview: "Overview",
+  predict: "Match Prediction",
   player: "Player Performance",
   compare: "Player Comparison",
+  auction: "Auction Intelligence",
+  xi: "Playing XI Optimizer",
+  live: "Live Match Centre",
+  commentary: "Commentator Assistant",
+  forecast: "Player Forecasting",
   batting: "Batting Analytics",
   bowling: "Bowling Analytics",
   teams: "Team Performance",
@@ -345,6 +351,43 @@ async function apiGet(path) {
       if (endpoint === "/api/mining") return await _loadStaticJson("mining");
       if (endpoint === "/api/quality") return await _loadStaticJson("quality");
       if (endpoint === "/api/preview") return await _loadStaticJson("preview");
+      if (endpoint === "/api/intel/models") return (await _loadStaticJson("intelligence")).models;
+      if (endpoint === "/api/intel/predict") return (await _loadStaticJson("intelligence")).sample_prediction;
+      if (endpoint === "/api/intel/matchup") return (await _loadStaticJson("intelligence")).sample_matchup;
+      if (endpoint === "/api/intel/auction") return (await _loadStaticJson("intelligence")).auction;
+      if (endpoint === "/api/intel/xi") return (await _loadStaticJson("intelligence")).playing_xi;
+      if (endpoint === "/api/intel/forecast") return (await _loadStaticJson("intelligence")).sample_forecast;
+      if (endpoint === "/api/intel/commentary") {
+        const intel = await _loadStaticJson("intelligence");
+        const m = intel.sample_matchup;
+        return {
+          matchup: m,
+          insights: [
+            `${m.batter} vs ${m.bowler}: ${m.runs} runs off ${m.balls} balls (SR ${m.strike_rate}, ${m.dismissals} dismissal(s)).`,
+            "Static preview mode: run local Flask/FastAPI server for any custom player/venue commentary lookup.",
+          ],
+        };
+      }
+      if (endpoint === "/api/intel/live") {
+        const target = parseInt(params.get("target") || "185", 10);
+        const score = parseInt(params.get("score") || "110", 10);
+        const wickets = parseInt(params.get("wickets") || "3", 10);
+        const balls = parseInt(params.get("balls") || "78", 10);
+        const ballsRem = Math.max(120 - balls, 0);
+        const runsReq = Math.max(target - score, 0);
+        const crr = balls > 0 ? +(score / balls * 6).toFixed(2) : 0;
+        const rrr = ballsRem > 0 ? +(runsReq / ballsRem * 6).toFixed(2) : 0;
+        const z = (crr - rrr) * 0.45 + ((10 - wickets) - 4) * 0.35 + (ballsRem / 120) * 0.4;
+        const prob = runsReq === 0 ? 100 : (ballsRem === 0 || wickets >= 10 ? 0 : +(100 / (1 + Math.exp(-z))).toFixed(1));
+        return {
+          mode: "MANUAL / SIMULATION MODE (Client-side)",
+          target, current_score: score, wickets_lost: wickets,
+          overs_bowled: `${Math.floor(balls / 6)}.${balls % 6}`,
+          runs_required: runsReq, balls_remaining: ballsRem, crr, rrr,
+          projected_score: balls > 0 ? Math.round(crr * 20) : 0,
+          chasing_win_prob: prob, defending_win_prob: +(100 - prob).toFixed(1),
+        };
+      }
     }
 
     const res = await fetch(path);
@@ -363,7 +406,176 @@ async function loadPage() {
   $("breadcrumb").innerHTML = `IPL Analytics / <strong>${PAGE_LABELS[state.page] || state.page}</strong>`;
 
   try {
-    if (state.page === "overview") {
+    if (state.page === "predict") {
+      const teams = state.meta.teams;
+      const venues = state.meta.venues;
+      const models = await apiGet("/api/intel/models");
+      root.innerHTML =
+        renderHeader("AI Match Winner Prediction", "Multi-model chronological evaluation (Logistic Regression, Decision Tree, Random Forest, Gradient Boosting) with zero leakage.") +
+        `<div class="card">
+          <div class="controls-row">
+            <select id="predT1">${teams.map((t, i) => `<option ${t === "Mumbai Indians" || i === 0 ? "selected" : ""}>${t}</option>`).join("")}</select>
+            <strong>VS</strong>
+            <select id="predT2">${teams.map((t, i) => `<option ${t === "Chennai Super Kings" || i === 1 ? "selected" : ""}>${t}</option>`).join("")}</select>
+            <select id="predVenue">${venues.map((v) => `<option>${v}</option>`).join("")}</select>
+            <select id="predTossDec"><option value="field">Toss: Field</option><option value="bat">Toss: Bat</option></select>
+            <button class="btn-primary" id="btnPredictMatch" type="button">Predict Match</button>
+          </div>
+          <div id="predResult"></div>
+        </div>
+        <div class="card"><h3>Model Comparison (Chronological 80/20 Split | Baseline Acc: ${((models.baseline_accuracy || 0) * 100).toFixed(1)}%)</h3><div id="predModelsTbl"></div></div>`;
+
+      const runPred = async () => {
+        const t1 = $("predT1").value, t2 = $("predT2").value, v = $("predVenue").value, td = $("predTossDec").value;
+        const p = await apiGet(`/api/intel/predict?team1=${encodeURIComponent(t1)}&team2=${encodeURIComponent(t2)}&venue=${encodeURIComponent(v)}&toss_decision=${td}`);
+        $("predResult").innerHTML = renderKPIs([
+          { icon: "trophy", label: "Predicted Winner", value: p.predicted_winner, caption: `Model: ${p.model_used}` },
+          { icon: "percent", label: p.team1, value: `${p.team1_win_prob}%`, caption: `Last 10 form: ${p.recent_form?.team1_last10_win_pct ?? 50}%` },
+          { icon: "percent", label: p.team2, value: `${p.team2_win_prob}%`, caption: `Last 10 form: ${p.recent_form?.team2_last10_win_pct ?? 50}%` },
+          { icon: "swords", label: "H2H Record", value: `${p.h2h?.team1_wins ?? 0} – ${p.h2h?.team2_wins ?? 0}`, caption: `${p.h2h?.total ?? 0} total matches` },
+        ]) + `<div class="insight-box"><strong>Note:</strong> ${p.disclaimer}</div>`;
+        refreshIcons();
+      };
+      $("btnPredictMatch").onclick = runPred;
+      renderSortableTable("predModelsTbl", models.comparison || []);
+      await runPred();
+    }
+
+    else if (state.page === "auction") {
+      const d = await apiGet("/api/intel/auction");
+      if (!window._simSquad) window._simSquad = [];
+      const purse = 120.0;
+      const spent = window._simSquad.reduce((acc, s) => acc + s.bid, 0);
+      root.innerHTML =
+        renderHeader("Auction Intelligence & Simulator", "Statistical player valuation ranges, undervalued gem detection, and franchise purse simulator.") +
+        renderKPIs([
+          { icon: "wallet", label: "Total Purse", value: `₹${purse} Cr`, caption: "Configurable IPL cap" },
+          { icon: "coins", label: "Remaining Purse", value: `₹${(purse - spent).toFixed(1)} Cr`, caption: `${window._simSquad.length} / 25 squad players` },
+          { icon: "sparkles", label: "Undervalued Gems", value: (d.undervalued || []).length, caption: "High efficiency, moderate volume" },
+        ]) +
+        `<div class="card">
+          <h3>Simulate Player Purchase</h3>
+          <div class="controls-row">
+            <select id="aucPlayerSel">${(d.pool || []).map((p) => `<option value="${p.player}">${p.player} (${p.role}, Est: ₹${p.est_value_range})</option>`).join("")}</select>
+            <input type="number" id="aucBidInp" min="0.2" max="30" step="0.5" value="4.0" style="width:110px;" />
+            <button class="btn-primary" id="btnBuyPlayer" type="button">Buy Player (₹ Cr)</button>
+            <button class="btn-secondary" id="btnClearSquad" type="button">Reset Squad</button>
+          </div>
+          <div id="aucSimMsg" style="font-size:0.84rem;color:var(--gold);"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><h3>Undervalued Players Leaderboard</h3><div id="aucUnderTbl"></div></div>
+          <div class="card"><h3>Full Scouting &amp; Valuation Pool</h3><div id="aucPoolTbl"></div></div>
+        </div>
+        <div class="insight-box"><strong>Disclaimer:</strong> ${d.disclaimer}</div>`;
+
+      $("btnBuyPlayer").onclick = () => {
+        const pl = $("aucPlayerSel").value;
+        const bid = parseFloat($("aucBidInp").value || "0");
+        if (bid <= 0 || (purse - spent) < bid) { $("aucSimMsg").textContent = "Invalid bid: exceeds remaining purse!"; return; }
+        if (window._simSquad.some((s) => s.player === pl)) { $("aucSimMsg").textContent = `${pl} is already in your simulated squad.`; return; }
+        window._simSquad.push({ player: pl, bid });
+        loadPage();
+      };
+      $("btnClearSquad").onclick = () => { window._simSquad = []; loadPage(); };
+      renderSortableTable("aucUnderTbl", d.undervalued || [], null, 8);
+      renderSortableTable("aucPoolTbl", d.pool || [], null, 8);
+    }
+
+    else if (state.page === "xi") {
+      const d = await apiGet("/api/intel/xi");
+      root.innerHTML =
+        renderHeader("Playing XI Optimizer", "Role-balanced 11-player selection (5 Batters, 2 All-Rounders, 4 Bowlers) from historical IPL performance.") +
+        renderKPIs([
+          { icon: "users", label: "Batters", value: d.composition?.batters ?? 0, caption: "Top & middle order" },
+          { icon: "layers", label: "All-Rounders", value: d.composition?.all_rounders ?? 0, caption: "Dual-skill balance" },
+          { icon: "target", label: "Bowlers", value: d.composition?.bowlers ?? 0, caption: "Powerplay & death" },
+        ]) +
+        `<div class="card"><h3>Recommended Playing XI (${d.team_context})</h3><div id="xiTbl"></div></div>`;
+      renderSortableTable("xiTbl", d.playing_xi || [], null, 11);
+    }
+
+    else if (state.page === "live") {
+      root.innerHTML =
+        renderHeader("Live Match Centre & Win Probability", "Real-time chase probability calculator (MANUAL / SIMULATION MODE when no live external API key is configured).") +
+        `<div class="card">
+          <div class="controls-row">
+            <label>Target: <input type="number" id="lvTarget" value="185" style="width:90px;" /></label>
+            <label>Score: <input type="number" id="lvScore" value="110" style="width:90px;" /></label>
+            <label>Wickets: <input type="number" id="lvWkts" min="0" max="10" value="3" style="width:70px;" /></label>
+            <label>Balls Bowled: <input type="number" id="lvBalls" min="0" max="120" value="78" style="width:80px;" /></label>
+            <button class="btn-primary" id="btnLiveCalc" type="button">Update Win Probability</button>
+          </div>
+          <div id="liveResult"></div>
+          ${chartCard("liveProbChart", "Live Win Probability Split")}
+        </div>`;
+      const updateLive = async () => {
+        const d = await apiGet(`/api/intel/live?target=${$("lvTarget").value}&score=${$("lvScore").value}&wickets=${$("lvWkts").value}&balls=${$("lvBalls").value}`);
+        $("liveResult").innerHTML = `<div class="banner info">${d.mode}</div>` + renderKPIs([
+          { icon: "trending-up", label: "Chasing Win %", value: `${d.chasing_win_prob}%`, caption: `Need ${d.runs_required} off ${d.balls_remaining} balls` },
+          { icon: "shield", label: "Defending Win %", value: `${d.defending_win_prob}%`, caption: `Overs: ${d.overs_bowled}` },
+          { icon: "gauge", label: "CRR / RRR", value: `${d.crr} / ${d.rrr}`, caption: `Projected: ${d.projected_score}` },
+        ]);
+        Plotly.newPlot("liveProbChart", [{ x: ["Chasing Team", "Defending Team"], y: [d.chasing_win_prob, d.defending_win_prob], type: "bar", marker: { color: ["#f97316", "#38bdf8"] } }], plotlyLayout("", "Side", "Win Probability (%)"), { responsive: true });
+        refreshIcons();
+      };
+      $("btnLiveCalc").onclick = updateLive;
+      await updateLive();
+    }
+
+    else if (state.page === "commentary") {
+      const players = state.meta.players;
+      root.innerHTML =
+        renderHeader("Commentator Intelligence Assistant", "Instant data-verified batter vs bowler matchups and venue talking points.") +
+        `<div class="card">
+          <div class="controls-row">
+            <select id="comBat">${players.map((p) => `<option ${p === "V Kohli" ? "selected" : ""}>${p}</option>`).join("")}</select>
+            <span>vs</span>
+            <select id="comBowl">${players.map((p) => `<option ${p === "JJ Bumrah" ? "selected" : ""}>${p}</option>`).join("")}</select>
+            <button class="btn-primary" id="btnGenCom" type="button">Generate Insights</button>
+          </div>
+          <div id="comBody"></div>
+        </div>`;
+      const loadCom = async () => {
+        const d = await apiGet(`/api/intel/commentary?batter=${encodeURIComponent($("comBat").value)}&bowler=${encodeURIComponent($("comBowl").value)}`);
+        const m = d.matchup || {};
+        $("comBody").innerHTML = renderKPIs([
+          { icon: "flame", label: "Matchup Runs", value: `${m.runs ?? 0} (${m.balls ?? 0}b)`, caption: `SR: ${m.strike_rate ?? 0}` },
+          { icon: "target", label: "Dismissals", value: m.dismissals ?? 0, caption: `Dot %: ${m.dot_pct ?? 0}%` },
+          { icon: "zap", label: "4s / 6s", value: `${m.fours ?? 0} / ${m.sixes ?? 0}`, caption: m.note || "" },
+        ]) + (d.insights || []).map((ins) => `<div class="insight-box">🎙️ ${ins}</div>`).join("");
+        refreshIcons();
+      };
+      $("btnGenCom").onclick = loadCom;
+      await loadCom();
+    }
+
+    else if (state.page === "forecast") {
+      const players = state.meta.players;
+      root.innerHTML =
+        renderHeader("Player Performance Forecasting", "Time-aware Ridge regression forecast for next match and next 5 matches with uncertainty MAE.") +
+        `<div class="card">
+          <div class="controls-row">
+            <select id="fcPlayer">${players.map((p) => `<option ${p === "V Kohli" ? "selected" : ""}>${p}</option>`).join("")}</select>
+            <button class="btn-primary" id="btnForecast" type="button">Forecast Performance</button>
+          </div>
+          <div id="fcBody"></div>
+        </div>`;
+      const loadFc = async () => {
+        const d = await apiGet(`/api/intel/forecast?player=${encodeURIComponent($("fcPlayer").value)}`);
+        if (d.error) { $("fcBody").innerHTML = `<div class="banner info">${d.error}</div>`; return; }
+        $("fcBody").innerHTML = renderKPIs([
+          { icon: "trending-up", label: "Next Match Exp.", value: `${d.expected_next_match_runs} runs`, caption: `Career Avg: ${d.career_avg_per_innings}` },
+          { icon: "calendar", label: "Next 5 Matches", value: `${d.expected_next_5_matches_runs} runs`, caption: `${d.innings_analyzed} innings analyzed` },
+          { icon: "alert-circle", label: "Uncertainty (MAE)", value: `±${d.uncertainty_mae}`, caption: "Runs per innings" },
+        ]) + `<div class="insight-box"><strong>Uncertainty Notice:</strong> ${d.uncertainty_note}</div>`;
+        refreshIcons();
+      };
+      $("btnForecast").onclick = loadFc;
+      await loadFc();
+    }
+
+    else if (state.page === "overview") {
       const d = await apiGet(`/api/overview?${buildQuery()}`);
       if (d.empty) { root.innerHTML = renderHeader("IPL Analytics Overview", "No matches match current filters.") + `<div class="banner info">Try widening the season range or resetting filters.</div>`; return; }
       const k = d.kpis;

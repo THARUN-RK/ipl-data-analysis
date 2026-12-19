@@ -39,6 +39,15 @@ from src.data_mining import (
     run_kmeans_player_clustering,
 )
 from src.data_wrangling import compute_sanity_checks, wrangle_ipl_data
+from src.intelligence_engine import (
+    compute_batter_vs_bowler,
+    compute_player_context_splits,
+    forecast_player_performance,
+    get_auction_player_pool,
+    optimize_playing_xi,
+    predict_match_outcome,
+    train_and_compare_match_models,
+)
 
 logger = logging.getLogger(__name__)
 STATIC_DATA_DIR: Path = BASE_DIR / "data"
@@ -292,6 +301,21 @@ def export_all_static_json() -> Path:
             "matches": _df_to_records(matches_df.head(50)),
             "deliveries": _df_to_records(wrangled_df.head(50)),
             "matches_describe": _df_to_records(m_desc),
+        },
+    )
+
+    bundle = train_and_compare_match_models(matches_df)
+    sample_pred = predict_match_outcome(matches_df, "Mumbai Indians", "Chennai Super Kings", "Wankhede Stadium", "Mumbai Indians", "field", bundle)
+    _write_json(
+        "intelligence.json",
+        {
+            "models": {k: v for k, v in bundle.items() if k != "best_pipeline"},
+            "sample_prediction": sample_pred,
+            "sample_matchup": compute_batter_vs_bowler(wrangled_df, "V Kohli", "JJ Bumrah"),
+            "sample_splits": compute_player_context_splits(wrangled_df, "V Kohli"),
+            "auction": get_auction_player_pool(wrangled_df, top_n=80),
+            "playing_xi": optimize_playing_xi(wrangled_df, None),
+            "sample_forecast": forecast_player_performance(wrangled_df, "V Kohli"),
         },
     )
 
