@@ -64,6 +64,15 @@ logger = logging.getLogger("ipl_web")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="")
 
+
+@app.after_request
+def _add_cors_headers(response: Response) -> Response:
+    """Allow safe cross-origin API calls for deployed frontend/backend setups."""
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization"
+    response.headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS"
+    return response
+
 # In-memory cache for loaded & wrangled datasets
 _CACHE: Dict[str, Any] = {
     "loaded": False,
@@ -275,14 +284,20 @@ def api_player() -> Response:
 
     profile = {
         "name": player,
+        "matches": int(max(p_bat["matches"].iloc[0] if not p_bat.empty else 0, p_bowl["matches"].iloc[0] if not p_bowl.empty else 0)),
         "runs": int(p_bat["runs"].iloc[0]) if not p_bat.empty else 0,
         "highest_score": int(p_bat["highest_score"].iloc[0]) if not p_bat.empty else 0,
         "average": None if p_bat.empty or pd.isna(p_bat["average"].iloc[0]) else float(p_bat["average"].iloc[0]),
         "strike_rate": float(p_bat["strike_rate"].iloc[0]) if not p_bat.empty else 0.0,
         "fours": int(p_bat["fours"].iloc[0]) if not p_bat.empty else 0,
         "sixes": int(p_bat["sixes"].iloc[0]) if not p_bat.empty else 0,
+        "fifties": int(p_bat["fifties"].iloc[0]) if not p_bat.empty else 0,
+        "hundreds": int(p_bat["hundreds"].iloc[0]) if not p_bat.empty else 0,
         "wickets": int(p_bowl["wickets"].iloc[0]) if not p_bowl.empty else 0,
         "economy": float(p_bowl["economy"].iloc[0]) if not p_bowl.empty else None,
+        "bowling_average": None if p_bowl.empty or pd.isna(p_bowl["average"].iloc[0]) else float(p_bowl["average"].iloc[0]),
+        "bowling_strike_rate": None if p_bowl.empty or pd.isna(p_bowl["strike_rate"].iloc[0]) else float(p_bowl["strike_rate"].iloc[0]),
+        "best_figures": str(p_bowl["best_figures"].iloc[0]) if not p_bowl.empty and p_bowl["best_figures"].iloc[0] else None,
         "overs": float(p_bowl["overs"].iloc[0]) if not p_bowl.empty else 0.0,
     }
     return jsonify(

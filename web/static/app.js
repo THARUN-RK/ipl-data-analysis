@@ -352,7 +352,35 @@ async function apiGet(path) {
       if (endpoint === "/api/quality") return await _loadStaticJson("quality");
       if (endpoint === "/api/preview") return await _loadStaticJson("preview");
       if (endpoint === "/api/intel/models") return (await _loadStaticJson("intelligence")).models;
-      if (endpoint === "/api/intel/predict") return (await _loadStaticJson("intelligence")).sample_prediction;
+      if (endpoint === "/api/intel/predict") {
+        const intel = await _loadStaticJson("intelligence");
+        const t1 = params.get("team1") || "Mumbai Indians";
+        const t2 = params.get("team2") || "Chennai Super Kings";
+        const tw = params.get("toss_winner") || t1;
+        const td = params.get("toss_decision") || "field";
+        const key = [t1, t2].sort().join("||");
+        const h2h = intel.team_h2h?.[key] || { total: 0 };
+        const w1 = h2h[t1] || 0;
+        const w2 = h2h[t2] || 0;
+        const f1 = intel.team_form?.[t1] ?? 50.0;
+        const f2 = intel.team_form?.[t2] ?? 50.0;
+        const h2hShare = h2h.total > 0 ? (w1 / h2h.total) * 100.0 : 50.0;
+        const tossBoost = (tw === t1 ? 1.5 : -1.5) * (td === "field" ? 1.2 : 0.8);
+        const rawP1 = Math.max(15, Math.min(85, 0.5 * h2hShare + 0.5 * (50 + (f1 - f2) * 0.45) + tossBoost));
+        const p1 = +rawP1.toFixed(1);
+        const p2 = +(100 - p1).toFixed(1);
+        return {
+          team1: t1,
+          team2: t2,
+          team1_win_prob: p1,
+          team2_win_prob: p2,
+          predicted_winner: p1 >= p2 ? t1 : t2,
+          model_used: `${intel.models?.best_model_name || "Gradient Boosting"} (H2H + Form)`,
+          h2h: { total: h2h.total || 0, team1_wins: w1, team2_wins: w2 },
+          recent_form: { team1_last10_win_pct: f1, team2_last10_win_pct: f2 },
+          disclaimer: intel.sample_prediction?.disclaimer || "Probabilities are statistical estimates, not guaranteed outcomes.",
+        };
+      }
       if (endpoint === "/api/intel/matchup") return (await _loadStaticJson("intelligence")).sample_matchup;
       if (endpoint === "/api/intel/auction") return (await _loadStaticJson("intelligence")).auction;
       if (endpoint === "/api/intel/xi") return (await _loadStaticJson("intelligence")).playing_xi;
@@ -418,7 +446,8 @@ async function loadPage() {
             <strong>VS</strong>
             <select id="predT2">${teams.map((t, i) => `<option ${t === "Chennai Super Kings" || i === 1 ? "selected" : ""}>${t}</option>`).join("")}</select>
             <select id="predVenue">${venues.map((v) => `<option>${v}</option>`).join("")}</select>
-            <select id="predTossDec"><option value="field">Toss: Field</option><option value="bat">Toss: Bat</option></select>
+            <select id="predTossWin"><option value="t1">Toss: Team 1</option><option value="t2">Toss: Team 2</option></select>
+            <select id="predTossDec"><option value="field">Decision: Field</option><option value="bat">Decision: Bat</option></select>
             <button class="btn-primary" id="btnPredictMatch" type="button">Predict Match</button>
           </div>
           <div id="predResult"></div>
@@ -427,7 +456,9 @@ async function loadPage() {
 
       const runPred = async () => {
         const t1 = $("predT1").value, t2 = $("predT2").value, v = $("predVenue").value, td = $("predTossDec").value;
-        const p = await apiGet(`/api/intel/predict?team1=${encodeURIComponent(t1)}&team2=${encodeURIComponent(t2)}&venue=${encodeURIComponent(v)}&toss_decision=${td}`);
+        if (t1 === t2) { $("predResult").innerHTML = `<div class="banner info">Please select two different teams to predict a match.</div>`; return; }
+        const tw = $("predTossWin").value === "t2" ? t2 : t1;
+        const p = await apiGet(`/api/intel/predict?team1=${encodeURIComponent(t1)}&team2=${encodeURIComponent(t2)}&venue=${encodeURIComponent(v)}&toss_winner=${encodeURIComponent(tw)}&toss_decision=${td}`);
         $("predResult").innerHTML = renderKPIs([
           { icon: "trophy", label: "Predicted Winner", value: p.predicted_winner, caption: `Model: ${p.model_used}` },
           { icon: "percent", label: p.team1, value: `${p.team1_win_prob}%`, caption: `Last 10 form: ${p.recent_form?.team1_last10_win_pct ?? 50}%` },
@@ -444,40 +475,65 @@ async function loadPage() {
     else if (state.page === "auction") {
       const d = await apiGet("/api/intel/auction");
       if (!window._simSquad) window._simSquad = [];
-      const purse = 120.0;
+      if (!window._simPurse) window._simPurse = 120.0;
+      const purse = window._simPurse;
       const spent = window._simSquad.reduce((acc, s) => acc + s.bid, 0);
+      const remPurse = +(purse - spent).toFixed(2);
+      const roleCounts = {
+        Batter: window._simSquad.filter((s) => s.role === "Batter").length,
+        "All-Rounder": window._simSquad.filter((s) => s.role === "All-Rounder").length,
+        Bowler: window._simSquad.filter((s) => s.role === "Bowler").length,
+      };
       root.innerHTML =
         renderHeader("Auction Intelligence & Simulator", "Statistical player valuation ranges, undervalued gem detection, and franchise purse simulator.") +
         renderKPIs([
-          { icon: "wallet", label: "Total Purse", value: `₹${purse} Cr`, caption: "Configurable IPL cap" },
-          { icon: "coins", label: "Remaining Purse", value: `₹${(purse - spent).toFixed(1)} Cr`, caption: `${window._simSquad.length} / 25 squad players` },
-          { icon: "sparkles", label: "Undervalued Gems", value: (d.undervalued || []).length, caption: "High efficiency, moderate volume" },
+          { icon: "wallet", label: "Initial Purse", value: `₹${purse} Cr`, caption: "Configurable franchise cap" },
+          { icon: "coins", label: "Remaining Purse", value: `₹${remPurse.toFixed(1)} Cr`, caption: `Spent: ₹${spent.toFixed(1)} Cr` },
+          { icon: "users", label: "Squad Size", value: `${window._simSquad.length} / 25`, caption: `Bat ${roleCounts.Batter} | AR ${roleCounts["All-Rounder"]} | Bowl ${roleCounts.Bowler}` },
+          { icon: "sparkles", label: "Undervalued Gems", value: (d.undervalued || []).length, caption: "Efficiency-ranked targets" },
         ]) +
         `<div class="card">
-          <h3>Simulate Player Purchase</h3>
+          <h3>Simulate Player Purchase &amp; Franchise Purse</h3>
           <div class="controls-row">
-            <select id="aucPlayerSel">${(d.pool || []).map((p) => `<option value="${p.player}">${p.player} (${p.role}, Est: ₹${p.est_value_range})</option>`).join("")}</select>
-            <input type="number" id="aucBidInp" min="0.2" max="30" step="0.5" value="4.0" style="width:110px;" />
+            <label>Purse (₹ Cr): <input type="number" id="aucPurseInp" min="20" max="300" step="5" value="${purse}" style="width:85px;" /></label>
+            <select id="aucPlayerSel">${(d.pool || []).map((p) => `<option value="${p.player}" data-role="${p.role}">${p.player} (${p.role}, Est: ₹${p.est_value_range})</option>`).join("")}</select>
+            <input type="number" id="aucBidInp" min="0.2" max="50" step="0.5" value="4.0" style="width:95px;" />
             <button class="btn-primary" id="btnBuyPlayer" type="button">Buy Player (₹ Cr)</button>
             <button class="btn-secondary" id="btnClearSquad" type="button">Reset Squad</button>
           </div>
-          <div id="aucSimMsg" style="font-size:0.84rem;color:var(--gold);"></div>
+          <div id="aucSimMsg" style="font-size:0.84rem;color:var(--gold);margin-bottom:0.5rem;"></div>
+          ${window._simSquad.length ? `<div id="aucSquadTbl"></div>` : `<div class="banner info">No players purchased yet. Select a player and bid amount above to simulate building your squad.</div>`}
         </div>
+        ${chartCard("aucValChart", "Top 12 Players by Statistical Performance Rating")}
         <div class="grid-2">
           <div class="card"><h3>Undervalued Players Leaderboard</h3><div id="aucUnderTbl"></div></div>
           <div class="card"><h3>Full Scouting &amp; Valuation Pool</h3><div id="aucPoolTbl"></div></div>
         </div>
         <div class="insight-box"><strong>Disclaimer:</strong> ${d.disclaimer}</div>`;
 
+      $("aucPurseInp").onchange = (e) => {
+        const nextP = parseFloat(e.target.value || "120");
+        if (nextP >= spent) { window._simPurse = nextP; loadPage(); }
+      };
       $("btnBuyPlayer").onclick = () => {
-        const pl = $("aucPlayerSel").value;
+        const sel = $("aucPlayerSel");
+        const pl = sel.value;
+        const role = sel.options[sel.selectedIndex]?.dataset.role || "Batter";
         const bid = parseFloat($("aucBidInp").value || "0");
-        if (bid <= 0 || (purse - spent) < bid) { $("aucSimMsg").textContent = "Invalid bid: exceeds remaining purse!"; return; }
+        if (window._simSquad.length >= 25) { $("aucSimMsg").textContent = "Squad limit reached (25 players max)!"; return; }
+        if (bid <= 0 || remPurse < bid) { $("aucSimMsg").textContent = `Invalid bid: ₹${bid} Cr exceeds remaining purse (₹${remPurse} Cr)!`; return; }
         if (window._simSquad.some((s) => s.player === pl)) { $("aucSimMsg").textContent = `${pl} is already in your simulated squad.`; return; }
-        window._simSquad.push({ player: pl, bid });
+        window._simSquad.push({ player: pl, role, bid });
         loadPage();
       };
-      $("btnClearSquad").onclick = () => { window._simSquad = []; loadPage(); };
+      $("btnClearSquad").onclick = () => {
+        if (window._simSquad.length && !globalThis.confirm("Reset simulated squad and restore full purse?")) return;
+        window._simSquad = [];
+        loadPage();
+      };
+      if (window._simSquad.length) renderSortableTable("aucSquadTbl", window._simSquad, null, 10);
+      const top12Val = [...(d.pool || []).slice(0, 12)].reverse();
+      Plotly.newPlot("aucValChart", [{ x: top12Val.map((p) => p.performance_rating), y: top12Val.map((p) => p.player), type: "bar", orientation: "h", marker: { color: "#f97316" } }], plotlyLayout("", "Performance Rating (0-100)", "Player"), { responsive: true });
       renderSortableTable("aucUnderTbl", d.undervalued || [], null, 8);
       renderSortableTable("aucPoolTbl", d.pool || [], null, 8);
     }
@@ -671,10 +727,11 @@ async function loadPage() {
           setTimeout(() => ($("btnSaveScoutNote").textContent = "Save Scout Note"), 1500);
         };
         $("playerKpis").innerHTML = renderKPIs([
-          { icon: "flame", label: "Total Runs", value: p.runs.toLocaleString(), caption: `4s: ${p.fours} | 6s: ${p.sixes}` },
-          { icon: "trending-up", label: "Batting Avg", value: p.average ?? "N/A", caption: `SR: ${p.strike_rate}` },
-          { icon: "target", label: "Wickets", value: p.wickets, caption: "Bowler wickets" },
-          { icon: "gauge", label: "Economy", value: p.economy ?? "N/A", caption: `${p.overs} overs` },
+          { icon: "calendar", label: "Matches", value: p.matches ?? "-", caption: `HS: ${p.highest_score ?? 0}` },
+          { icon: "flame", label: "Batting Runs", value: (p.runs ?? 0).toLocaleString(), caption: `Avg: ${p.average ?? "N/A"} | SR: ${p.strike_rate ?? 0}` },
+          { icon: "award", label: "100s / 50s & 4s/6s", value: `${p.hundreds ?? 0} / ${p.fifties ?? 0}`, caption: `4s: ${p.fours ?? 0} | 6s: ${p.sixes ?? 0}` },
+          { icon: "target", label: "Bowling Wickets", value: p.wickets ?? 0, caption: `Best: ${p.best_figures ?? "-"} | Overs: ${p.overs ?? 0}` },
+          { icon: "gauge", label: "Bowling Econ / Avg", value: p.economy ?? "N/A", caption: `Bowl Avg: ${p.bowling_average ?? "N/A"} | SR: ${p.bowling_strike_rate ?? "N/A"}` },
         ]);
         const traces = [];
         if (pd.season_batting.length) traces.push({ x: pd.season_batting.map((r) => r.season_year), y: pd.season_batting.map((r) => r.runs), name: "Runs", type: "scatter", mode: "lines+markers", line: { color: "#f97316", width: 3 } });

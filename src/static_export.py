@@ -169,14 +169,20 @@ def export_all_static_json() -> Path:
         player_profiles[p] = {
             "profile": {
                 "name": p,
+                "matches": int(max(pb.get("matches", 0) or 0, pw.get("matches", 0) or 0)),
                 "runs": pb.get("runs", 0),
                 "highest_score": pb.get("highest_score", 0),
                 "average": pb.get("average"),
                 "strike_rate": pb.get("strike_rate", 0.0),
                 "fours": pb.get("fours", 0),
                 "sixes": pb.get("sixes", 0),
+                "fifties": pb.get("fifties", 0),
+                "hundreds": pb.get("hundreds", 0),
                 "wickets": pw.get("wickets", 0),
                 "economy": pw.get("economy"),
+                "bowling_average": pw.get("average"),
+                "bowling_strike_rate": pw.get("strike_rate"),
+                "best_figures": pw.get("best_figures"),
                 "overs": pw.get("overs", 0.0),
             },
             "season_batting": s_bat_map.get(p, []),
@@ -306,11 +312,29 @@ def export_all_static_json() -> Path:
 
     bundle = train_and_compare_match_models(matches_df)
     sample_pred = predict_match_outcome(matches_df, "Mumbai Indians", "Chennai Super Kings", "Wankhede Stadium", "Mumbai Indians", "field", bundle)
+
+    decided_m = matches_df[~matches_df["is_no_result"]].sort_values(["date", "match_id"])
+    team_form_map: Dict[str, float] = {}
+    for t in teams:
+        rec = decided_m[(decided_m["team1"] == t) | (decided_m["team2"] == t)].tail(10)
+        team_form_map[t] = round(float((rec["winner"] == t).mean() * 100.0), 1) if not rec.empty else 50.0
+
+    h2h_map: Dict[str, Dict[str, int]] = {}
+    for _, mr in decided_m.iterrows():
+        t1, t2, w = str(mr["team1"]), str(mr["team2"]), str(mr["winner"])
+        key = "||".join(sorted([t1, t2]))
+        entry = h2h_map.setdefault(key, {t1: 0, t2: 0, "total": 0})
+        entry["total"] += 1
+        if w in entry:
+            entry[w] += 1
+
     _write_json(
         "intelligence.json",
         {
             "models": {k: v for k, v in bundle.items() if k != "best_pipeline"},
             "sample_prediction": sample_pred,
+            "team_form": team_form_map,
+            "team_h2h": h2h_map,
             "sample_matchup": compute_batter_vs_bowler(wrangled_df, "V Kohli", "JJ Bumrah"),
             "sample_splits": compute_player_context_splits(wrangled_df, "V Kohli"),
             "auction": get_auction_player_pool(wrangled_df, top_n=80),

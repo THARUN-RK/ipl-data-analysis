@@ -344,15 +344,45 @@ def get_auction_player_pool(wrangled_df: pd.DataFrame, top_n: int = 100) -> Dict
     merged["est_value_range"] = merged["est_value_min_cr"].astype(str) + "–" + merged["est_value_max_cr"].astype(str) + " Cr"
 
     # Undervalued: high efficiency (SR>=135 or Econ<=7.5) with moderate volume (under-hyped)
+    merged["efficiency_score"] = np.round(
+        np.where(
+            merged["role"] == "Bowler",
+            np.maximum(0, (9.5 - merged["economy"].fillna(9.5)) * 12.0 + merged["dot_ball_pct"] * 0.8),
+            (merged["strike_rate"] * 0.45) + (merged["boundary_pct"] * 0.35),
+        ),
+        1,
+    )
     merged["is_undervalued"] = (
-        ((merged["strike_rate"] >= 135) & (merged["runs"].between(250, 1500)))
-        | ((merged["economy"].notna()) & (merged["economy"] <= 7.5) & (merged["wickets"].between(15, 60)))
+        ((merged["strike_rate"] >= 135) & (merged["runs"].between(250, 1800)))
+        | ((merged["economy"].notna()) & (merged["economy"] <= 7.6) & (merged["wickets"].between(15, 75)))
+    )
+    merged["undervalued_reason"] = np.where(
+        merged["is_undervalued"],
+        np.where(
+            merged["role"] == "Bowler",
+            "Low economy (" + merged["economy"].round(2).astype(str) + ") with moderate wicket volume (" + merged["wickets"].astype(int).astype(str) + ")",
+            "High strike rate (" + merged["strike_rate"].round(1).astype(str) + ") with moderate run volume (" + merged["runs"].astype(int).astype(str) + ")",
+        ),
+        "Standard market tier",
     )
 
     pool = merged.sort_values("performance_rating", ascending=False).head(top_n).reset_index(drop=True)
-    undervalued = merged[merged["is_undervalued"]].sort_values("performance_rating", ascending=False).head(15).reset_index(drop=True)
+    undervalued = merged[merged["is_undervalued"]].sort_values("efficiency_score", ascending=False).head(30).reset_index(drop=True)
 
-    cols = ["player", "role", "runs", "strike_rate", "wickets", "economy", "performance_rating", "est_value_range"]
+    cols = [
+        "player",
+        "role",
+        "runs",
+        "strike_rate",
+        "wickets",
+        "economy",
+        "performance_rating",
+        "efficiency_score",
+        "est_value_min_cr",
+        "est_value_max_cr",
+        "est_value_range",
+        "undervalued_reason",
+    ]
     pool_out = pool[cols].astype(object).where(pd.notnull(pool[cols]), None)
     under_out = undervalued[cols].astype(object).where(pd.notnull(undervalued[cols]), None)
     return {
