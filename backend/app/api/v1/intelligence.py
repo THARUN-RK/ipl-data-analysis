@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import sys
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_current_user
+from app.core.config import PROJECT_ROOT
 from app.models.auth import User
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.data_cleaning import run_cleaning_pipeline
 from src.data_wrangling import wrangle_ipl_data
 from src.intelligence_engine import (
